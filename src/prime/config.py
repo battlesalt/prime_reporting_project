@@ -32,6 +32,7 @@ class Settings:
     alerts: dict
     currencies: tuple[str, ...]
     calendar_country: str
+    sberindex: dict
     chat_id: str
     offline: bool
     db_path: Path
@@ -72,6 +73,7 @@ def load_settings(root: Path = ROOT) -> Settings:
         alerts=cfg["alerts"],
         currencies=tuple(cfg["external"]["currencies"]),
         calendar_country=cfg["external"]["calendar_country"],
+        sberindex=cfg["external"].get("sberindex", {}),
         chat_id=str(cfg["telegram"].get("chat_id", "")),
         offline=os.getenv("PRIME_OFFLINE") == "1",
         db_path=root / os.getenv("PRIME_DB_PATH", "data/prime.sqlite"),

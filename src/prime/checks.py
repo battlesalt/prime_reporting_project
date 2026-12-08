@@ -132,6 +132,18 @@ def run_checks(ctx: Context) -> list[dict]:
                          else "календарь недоступен: праздники не учтены, выходные — суббота и воскресенье",
                          status_if_bad="warn"))
 
+    sber = ctx.sber or {}
+    if sber.get("status") not in (None, "off"):
+        if sber["status"] == "missing":
+            ok, detail = False, "СберИндекс: данных нет — сайт не ответил, сохранённой копии нет"
+        elif sber.get("failed"):
+            ok, detail = False, f"СберИндекс не ответил, взята копия от {sber['loaded_at']:%d.%m.%Y}"
+        elif sber["data"] is None:
+            ok, detail = False, "СберИндекс: к этой дате ещё не опубликован ни один месяц"
+        else:
+            ok, detail = True, f"СберИндекс: данные за {sber['data']['month']:%m.%Y}"
+        checks.append(_check("external_sberindex", ok, None, detail, status_if_bad="warn"))
+
     for c in checks:
         log.info("проверка %s: %s (%s)", c["name"], c["status"], c["detail"])
     return checks

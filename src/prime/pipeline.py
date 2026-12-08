@@ -12,7 +12,7 @@
 import logging
 from datetime import date, timedelta
 
-from prime import anomalies, checks, extract, factors, metrics, report, telegram
+from prime import anomalies, charts, checks, extract, factors, metrics, report, telegram
 from prime.config import Settings
 from prime.context import Context
 from prime.store import Store
@@ -30,9 +30,10 @@ def build(settings: Settings, store: Store, report_date: date) -> dict:
     extract.ensure_raw(store, settings, start, day)
     mau = extract.ensure_mau(store, settings, day)
     fx = extract.ensure_fx(store, settings, [day, day - timedelta(days=7)])
+    sber = extract.ensure_sberindex(store, settings, day)
 
     ctx = Context(settings=settings, report_date=report_date, day=day, raw=store.raw(start, day),
-                  nonworking=nonworking, calendar_source=cal_source, fx=fx, mau=mau)
+                  nonworking=nonworking, calendar_source=cal_source, fx=fx, mau=mau, sber=sber)
     check_rows = checks.run_checks(ctx)
     metric_rows = metrics.compute(ctx)
     alerts = anomalies.business_alerts(ctx)
@@ -55,7 +56,12 @@ def build(settings: Settings, store: Store, report_date: date) -> dict:
     if fac:
         chart = factors.waterfall(fac, f"Выручка: 7 дней до {day:%d.%m} против предыдущих 7",
                                   out / f"waterfall_{report_date}.png")
-    return {"text": text, "alerts": alerts, "chart": chart, "report_file": report_file}
+    sber_chart = None
+    if sber.get("data"):
+        cfg = settings.sberindex
+        sber_chart = charts.sberindex_chart(store.sberindex(cfg["dataset"]), sber["data"]["month"],
+                                            cfg["categories"], out / f"sberindex_{report_date}.png")
+    return {"text": text, "alerts": alerts, "chart": chart, "sber_chart": sber_chart, "report_file": report_file}
 
 
 def deliver(settings: Settings, store: Store, report_date: date, built: dict) -> int:
@@ -67,6 +73,9 @@ def deliver(settings: Settings, store: Store, report_date: date, built: dict) ->
     queue = [("report", lambda: telegram.send_message(token, chat, built["text"]))]
     if built["chart"]:
         queue.append(("chart", lambda: telegram.send_photo(token, chat, built["chart"], "Факторы изменения выручки")))
+    if built.get("sber_chart"):
+        queue.append(("chart_sberindex", lambda: telegram.send_photo(
+            token, chat, built["sber_chart"], "Внешний фон: реальные расходы населения (СберИндекс)")))
     for alert in built["alerts"]:
         queue.append((f"alert:{alert['rule']}",
                       lambda text=alert["message"]: telegram.send_message(token, chat, text)))
