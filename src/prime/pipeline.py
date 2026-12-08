@@ -1,0 +1,82 @@
+"""Отчёт за одну дату от начала до конца.
+
+Порядок важен:
+1. загрузка (только недостающие дни) → 2. проверки качества → 3. метрики →
+4. алёрты → 5. факторы → 6. запись всех результатов одной транзакцией →
+7. файл в out/ → 8. отправка в Telegram с отметкой каждого сообщения.
+
+Если программа упадёт на шаге 8, повторный запуск пересчитает то же самое
+(шаги 1–7 идемпотентны) и отправит только то, что ещё не ушло.
+"""
+
+import logging
+from datetime import date, timedelta
+
+from prime import anomalies, checks, extract, factors, metrics, report, telegram
+from prime.config import Settings
+from prime.context import Context
+from prime.store import Store
+
+log = logging.getLogger(__name__)
+
+
+def build(settings: Settings, store: Store, report_date: date) -> dict:
+    """Шаги 1–6: посчитать и сохранить. Возвращает всё, что нужно для отправки."""
+    day = report_date - timedelta(days=1)
+    start = day - timedelta(days=settings.lookback_days)
+    log.info("отчёт на %s: анализируем %s, история с %s", report_date, day, start)
+
+    nonworking, cal_source = extract.ensure_calendar(store, settings, start, day)
+    extract.ensure_raw(store, settings, start, day)
+    mau = extract.ensure_mau(store, settings, day)
+    fx = extract.ensure_fx(store, settings, [day, day - timedelta(days=7)])
+
+    ctx = Context(settings=settings, report_date=report_date, day=day, raw=store.raw(start, day),
+                  nonworking=nonworking, calendar_source=cal_source, fx=fx, mau=mau)
+    check_rows = checks.run_checks(ctx)
+    metric_rows = metrics.compute(ctx)
+    alerts = anomalies.business_alerts(ctx)
+    data_alert = anomalies.data_alert(ctx, check_rows)
+    if data_alert:
+        alerts.insert(0, data_alert)
+    fac = factors.decompose(ctx)
+
+    store.save_report(report_date, metric_rows, check_rows, alerts, fac)
+    log.info("сохранено: метрик %d, проверок %d (не пройдено %d), предупреждений %d",
+             len(metric_rows), len(check_rows), sum(c["status"] != "ok" for c in check_rows), len(alerts))
+
+    m = metrics.as_dict(metric_rows)
+    text = report.format_report(ctx, m, check_rows, fac, alerts)
+    out = settings.out_dir
+    out.mkdir(parents=True, exist_ok=True)
+    report_file = out / f"report_{report_date}.txt"
+    report_file.write_text(text + "\n\n" + "\n\n".join(a["message"] for a in alerts), encoding="utf-8")
+    chart = None
+    if fac:
+        chart = factors.waterfall(fac, f"Выручка: 7 дней до {day:%d.%m} против предыдущих 7",
+                                  out / f"waterfall_{report_date}.png")
+    return {"text": text, "alerts": alerts, "chart": chart, "report_file": report_file}
+
+
+def deliver(settings: Settings, store: Store, report_date: date, built: dict) -> int:
+    """Шаг 8. Каждое сообщение отмечается после успешной отправки — повтор его не продублирует."""
+    if not settings.telegram_token or not settings.chat_id:
+        log.warning("Telegram не настроен (TELEGRAM_TOKEN в .env, chat_id в config.toml) — отчёт только в out/")
+        return 0
+    token, chat = settings.telegram_token, settings.chat_id
+    queue = [("report", lambda: telegram.send_message(token, chat, built["text"]))]
+    if built["chart"]:
+        queue.append(("chart", lambda: telegram.send_photo(token, chat, built["chart"], "Факторы изменения выручки")))
+    for alert in built["alerts"]:
+        queue.append((f"alert:{alert['rule']}",
+                      lambda text=alert["message"]: telegram.send_message(token, chat, text)))
+
+    sent = 0
+    for kind, send in queue:
+        if store.was_sent(report_date, kind):
+            log.info("telegram: %s за %s уже отправлен — пропускаем", kind, report_date)
+            continue
+        send()
+        store.mark_sent(report_date, kind)
+        sent += 1
+    return sent

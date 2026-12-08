@@ -10,12 +10,17 @@ dependencies = [
     "pandas>=3.0",
     "psycopg[binary]>=3.2",
     "python-dotenv>=1.0",
+    "requests>=2.32",
     "sqlalchemy>=2.0",
 ]
+
+[project.scripts]
+prime = "prime.cli:main"
 
 [dependency-groups]
 dev = [
     "nbstripout>=0.8",
+    "pytest>=8.0",
 ]
 
 [build-system]
@@ -24,3 +29,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/prime"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
