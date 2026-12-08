@@ -8,6 +8,16 @@ import requests
 
 log = logging.getLogger(__name__)
 
+# Проверять сертификаты сайтов через хранилище операционной системы, как это делает браузер.
+# Свой список certifi у requests знает не все центры сертификации: например, на sberindex.ru
+# без этого SSLError, хотя в браузере сайт открывается. Проверка сертификата при этом остаётся.
+try:
+    import truststore
+
+    truststore.inject_into_ssl()
+except ImportError:  # пакет не установлен — работаем со списком certifi
+    pass
+
 TIMEOUT = (3, 10)  # секунд: на соединение и на ответ
 ATTEMPTS = 4
 RETRY_STATUSES = {429, 500, 502, 503, 504}

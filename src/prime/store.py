@@ -47,6 +47,14 @@ create table if not exists calendar (
     nonworking integer not null,
     source     text not null
 );
+-- Помесячные наборы СберИндекса. Файл каждый раз заменяется целиком: значения пересматриваются.
+create table if not exists sberindex (
+    dataset  text not null,
+    month    text not null,
+    category text not null,
+    value    real not null,
+    primary key (dataset, month, category)
+);
 create table if not exists metrics (
     report_date text not null,
     name        text not null,
@@ -188,6 +196,18 @@ class Store:
         rows = [(d.isoformat(), int(n), source) for d, n in days.items()]
         with self.conn:
             self.conn.executemany("insert or replace into calendar (day, nonworking, source) values (?, ?, ?)", rows)
+
+    def save_sberindex(self, dataset: str, frame: pd.DataFrame) -> None:
+        rows = [(dataset, r.month.isoformat(), r.category, float(r.value)) for r in frame.itertuples()]
+        with self.conn:  # старая версия и новая — одной транзакцией
+            self.conn.execute("delete from sberindex where dataset = ?", (dataset,))
+            self.conn.executemany("insert into sberindex values (?, ?, ?, ?)", rows)
+
+    def sberindex(self, dataset: str) -> pd.DataFrame:
+        frame = pd.read_sql("select month, category, value from sberindex where dataset = ?",
+                            self.conn, params=(dataset,))
+        frame["month"] = frame["month"].map(date.fromisoformat)
+        return frame
 
     # --- результаты отчёта ---
 

@@ -74,6 +74,20 @@ def format_report(ctx: Context, m: dict, checks: list[dict], factors: dict, aler
                      .replace(".", ",", 1))
     else:
         lines.append("  курсы ЦБ получить не удалось")
+    sber = (ctx.sber or {}).get("data")
+    if sber:
+        months = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
+        month = sber["month"]
+        lines.append(f"  Реальные расходы населения, СберИндекс ({months[month.month - 1]} {month.year}, дек 2018 = 100):")
+        for category, (value, mom, yoy) in sber["values"].items():
+            parts = [f"{value:.1f}".replace(".", ",")]
+            if mom is not None:
+                parts.append("за месяц " + f"{mom:+.1%}".replace(".", ","))
+            if yoy is not None:
+                parts.append("за год " + f"{yoy:+.1%}".replace(".", ","))
+            lines.append(f"    {category.lower()}: " + ", ".join(parts))
+    elif (ctx.sber or {}).get("status") not in (None, "off"):
+        lines.append("  данные СберИндекса получить не удалось")
     if ctx.calendar_source != "api":
         lines.append("  календарь недоступен: праздники не учтены")
 

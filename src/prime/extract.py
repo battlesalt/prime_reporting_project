@@ -5,10 +5,10 @@
 """
 
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from prime.config import Settings
-from prime.sources import calendar, cbr, prime_db, snapshot
+from prime.sources import calendar, cbr, prime_db, sberindex, snapshot
 from prime.store import Store
 
 log = logging.getLogger(__name__)
@@ -86,3 +86,38 @@ def ensure_fx(store: Store, settings: Settings, days: list[date]) -> dict:
             if value is not None:
                 result[(day, c)] = value
     return result
+
+
+def ensure_sberindex(store: Store, settings: Settings, day: date) -> dict:
+    """СберИндекс: скачать не чаще раза в refresh_days дней, иначе взять сохранённую копию.
+
+    status: fresh — скачан сейчас; cache — взята копия (свежая или потому, что сайт не ответил);
+    missing — ни файла, ни копии; off — источник не настроен.
+    """
+    cfg = settings.sberindex
+    if not cfg:
+        return {"status": "off", "data": None, "loaded_at": None, "failed": False}
+    dataset = cfg["dataset"]
+    key = f"sberindex:{dataset}:loaded_at"
+    loaded = store.get_state(key)
+    loaded_at = datetime.fromisoformat(loaded) if loaded else None
+    now = datetime.now(timezone.utc)
+
+    status, failed = "cache", False
+    if loaded_at is None or now - loaded_at >= timedelta(days=cfg["refresh_days"]):
+        try:
+            store.save_sberindex(dataset, sberindex.download(dataset))
+            store.set_state(key, now.isoformat(timespec="seconds"))
+            loaded_at, status = now, "fresh"
+            log.info("СберИндекс %s: файл скачан", dataset)
+        except Exception as error:
+            failed = True
+            log.warning("СберИндекс %s: не скачан (%s), берём сохранённую копию", dataset, type(error).__name__)
+    else:
+        log.info("СберИндекс %s: копия от %s, обновление раз в %d дн.", dataset, loaded_at.date(), cfg["refresh_days"])
+
+    frame = store.sberindex(dataset)
+    if frame.empty:
+        return {"status": "missing", "data": None, "loaded_at": None, "failed": failed}
+    data = sberindex.as_of(frame, day, cfg["publication_lag_days"], cfg["categories"])
+    return {"status": status, "data": data, "loaded_at": loaded_at, "failed": failed}
