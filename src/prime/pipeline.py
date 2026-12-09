@@ -61,7 +61,9 @@ def build(settings: Settings, store: Store, report_date: date) -> dict:
         cfg = settings.sberindex
         sber_chart = charts.sberindex_chart(store.sberindex(cfg["dataset"]), sber["data"]["month"],
                                             cfg["categories"], out / f"sberindex_{report_date}.png")
-    return {"text": text, "alerts": alerts, "chart": chart, "sber_chart": sber_chart, "report_file": report_file}
+    sber_month = sber["data"]["month"] if sber.get("data") else None
+    return {"text": text, "alerts": alerts, "chart": chart, "sber_chart": sber_chart,
+            "sber_month": sber_month, "report_file": report_file}
 
 
 def deliver(settings: Settings, store: Store, report_date: date, built: dict) -> int:
@@ -74,7 +76,7 @@ def deliver(settings: Settings, store: Store, report_date: date, built: dict) ->
     if built["chart"]:
         queue.append(("chart", lambda: telegram.send_photo(token, chat, built["chart"], "Факторы изменения выручки")))
     if built.get("sber_chart"):
-        queue.append(("chart_sberindex", lambda: telegram.send_photo(
+        queue.append((f"chart_sberindex:{built['sber_month']:%Y-%m}", lambda: telegram.send_photo(
             token, chat, built["sber_chart"], "Внешний фон: реальные расходы населения (СберИндекс)")))
     for alert in built["alerts"]:
         queue.append((f"alert:{alert['rule']}",
@@ -82,8 +84,10 @@ def deliver(settings: Settings, store: Store, report_date: date, built: dict) ->
 
     sent = 0
     for kind, send in queue:
-        if store.was_sent(report_date, kind):
-            log.info("telegram: %s за %s уже отправлен — пропускаем", kind, report_date)
+        # график СберИндекса раз в месяц: проверяем отправку за любую дату, остальное — за эту
+        already = store.was_sent_ever(kind) if kind.startswith("chart_sberindex:") else store.was_sent(report_date, kind)
+        if already:
+            log.info("telegram: %s за %s уже отправлен, пропускаем", kind, report_date)
             continue
         send()
         store.mark_sent(report_date, kind)
