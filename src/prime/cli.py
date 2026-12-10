@@ -41,7 +41,7 @@ def cmd_backfill(settings, store, args) -> None:
     day, n_alerts = args.start, 0
     while day <= args.end:
         built = pipeline.build(settings, store, day)
-        n_alerts += len(built["alerts"])
+        n_alerts += sum(a["kind"] != "info" for a in built["alerts"])
         day += timedelta(days=1)
     print(f"Пересчитано дат: {(args.end - args.start).days + 1}, предупреждений: {n_alerts}. В Telegram ничего не отправлялось")
 
@@ -118,6 +118,12 @@ def main() -> None:
         result = handlers[args.command](settings, store, args)
         if run_id:
             store.run_finished(run_id, "ok", report_date=result if isinstance(result, date) else None)
+    except pipeline.NoDataForDate as error:
+        log.error("%s", error)
+        print(error)
+        if run_id:
+            store.run_finished(run_id, "error", str(error)[:500])
+        sys.exit(2)
     except Exception as error:
         # Без этого ошибка уйдёт в терминал, которого у запуска по расписанию нет
         log.exception("запуск упал")

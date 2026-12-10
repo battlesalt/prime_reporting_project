@@ -20,6 +20,7 @@ class Context:
     mau: int | None
     sber: dict = field(default_factory=dict)      # результат extract.ensure_sberindex
     quality: dict = field(default_factory=dict)  # {день: {группа: (ok, причины)}}, заполняет checks.py
+    evals: dict = field(default_factory=dict)    # кэш оценок правил на один отчёт, заполняет anomalies.py
 
     def week(self, end: date | None = None) -> list[date]:
         end = end or self.day

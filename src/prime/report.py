@@ -34,7 +34,8 @@ def _v(m: dict, name: str, fmt) -> str:
     return text if item["reliable"] else text + " ⚠️"
 
 
-def format_report(ctx: Context, m: dict, checks: list[dict], factors: dict, alerts: list[dict]) -> str:
+def format_report(ctx: Context, m: dict, checks: list[dict], factors: dict, alerts: list[dict],
+                  notes: list[str] | None = None) -> str:
     day = ctx.day
     kinds = {"working": "рабочий день", "weekend": "выходной", "holiday": "праздник"}
     lines = [
@@ -94,13 +95,17 @@ def format_report(ctx: Context, m: dict, checks: list[dict], factors: dict, aler
     if ctx.calendar_source != "api":
         lines.append("  календарь недоступен: праздники не учтены")
 
-    failed = [c for c in checks if c["status"] == "fail"]
-    if alerts:
-        lines.append(f"Предупреждений: {len(alerts)}")
-    elif failed:
-        lines.append("Проблема с данными продолжается, метрики помечены ⚠️")
+    bad = [c for c in checks if c["status"] in ("fail", "warn")]
+    lines += ["", f"Проверки данных: {len(checks) - len(bad)} из {len(checks)} в порядке"]
+    lines += [f"  {'❌' if c['status'] == 'fail' else '⚠️'} {c['detail']}" for c in bad]
+    warnings = [a for a in alerts if a["kind"] != "info"]
+    if warnings:
+        lines.append(f"Предупреждений: {len(warnings)}")
+    elif notes:
+        lines.append("Новых предупреждений нет")
     else:
         lines.append("Предупреждений нет")
+    lines += [f"  • {note}" for note in notes or []]
     if any(not item["reliable"] and item["value"] is not None for item in m.values()):
         lines.append("⚠️ — метрика посчитана по неполным данным")
     return "\n".join(lines)
