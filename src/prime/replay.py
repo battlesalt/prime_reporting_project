@@ -24,7 +24,8 @@ def next_report_date(settings: Settings, store: Store) -> date:
     return settings.replay_start if done is None else date.fromisoformat(done) + timedelta(days=1)
 
 
-def run_next_day(settings: Settings, store: Store, send: bool = True, fail: bool = False) -> date | None:
+def run_next_day(settings: Settings, store: Store, send: bool = True, fail: bool = False,
+                 on_built=None) -> date | None:
     report_date = next_report_date(settings, store)
     if report_date - timedelta(days=1) > settings.last_data_day:
         log.warning("replay: история закончилась %s — обрабатывать нечего. Выключите расписание",
@@ -33,6 +34,8 @@ def run_next_day(settings: Settings, store: Store, send: bool = True, fail: bool
     log.info("replay: дата отчёта %s", report_date)
 
     built = pipeline.build(settings, store, report_date)
+    if on_built:
+        on_built(built)
     if fail:
         # Учебный сбой в худшем месте: результаты записаны, сообщения не отправлены, отметки нет
         raise RuntimeError("учебный сбой: результаты записаны, сообщения и отметка о дне — нет")
