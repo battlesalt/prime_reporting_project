@@ -148,7 +148,8 @@ def data_alert(ctx: Context, checks: list[dict]) -> dict | None:
     names ={"payments": "платежи", "subscriptions": "подписки", "sessions": "сессии"}
     lines = [f"🛠 Проблема с данными за {ctx.day:%d.%m.%Y}"]
     lines += [f"• {c['detail']}" for c in failed]
-    lines.append("Метрики по группам «" + "», «".join(names[g] for g in groups)
-                 + "» помечены недостоверными, бизнес-алёрты по ним не формировались.")
+    if groups:
+        lines.append("Метрики по группам «" + "», «".join(names[g] for g in groups)
+                     + "» помечены недостоверными, бизнес-алёрты по ним не формировались.")
     return {"rule": "data_quality", "kind": "data", "value": len(failed), "baseline": None,
             "score": None, "message": "\n".join(lines)}

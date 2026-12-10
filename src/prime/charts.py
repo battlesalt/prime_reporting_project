@@ -18,6 +18,7 @@ MONTHS_FULL = ["январь", "февраль", "март", "апрель", "м
                "октябрь", "ноябрь", "декабрь"]
 
 
+
 def sberindex_chart(frame: pd.DataFrame, last_month: date, categories: list[str],
                     path: Path, months: int = 24) -> Path:
     import matplotlib
@@ -38,16 +39,19 @@ def sberindex_chart(frame: pd.DataFrame, last_month: date, categories: list[str]
         ax.plot(x, series["value"], color=color, linewidth=2, solid_capstyle="round")
         ax.scatter(x.iloc[-1:], series["value"].iloc[-1:], color=color, s=36, zorder=3,
                    edgecolors="white", linewidths=1.5)
-        ends.append([x.iloc[-1], float(series["value"].iloc[-1]), category])
+
+        last_value = float(series["value"].iloc[-1])
+        ends.append([x.iloc[-1], last_value, category, last_value])
 
     # Подписи на концах линий; если значения близко, разводим их по вертикали
     ends.sort(key=lambda e: e[1])
     span = ax.get_ylim()[1] - ax.get_ylim()[0]
+
     for i in range(1, len(ends)):
         if ends[i][1] - ends[i - 1][1] < 0.06 * span:
             ends[i][1] = ends[i - 1][1] + 0.06 * span
-    for x_end, y_label, category in ends:
-        value = float(data[(data["category"] == category) & (data["month"] == last_month)]["value"].iloc[0])
+
+    for x_end, y_label, category, value in ends:
         ax.annotate(f"{category} {value:.1f}".replace(".", ","), (x_end, y_label),
                     xytext=(8, 0), textcoords="offset points", va="center", fontsize=9, color=TEXT)
 
@@ -72,3 +76,4 @@ def sberindex_chart(frame: pd.DataFrame, last_month: date, categories: list[str]
     fig.savefig(path)
     plt.close(fig)
     return path
+

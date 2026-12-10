@@ -241,6 +241,10 @@ class Store:
         ).fetchone()
         return row is not None
 
+    def was_sent_ever(self, kind: str) -> bool:
+        row = self.conn.execute("select 1 from sent where kind = ? limit 1", (kind,)).fetchone()
+        return row is not None
+
     def mark_sent(self, report_date: date, kind: str) -> None:
         with self.conn:
             self.conn.execute(
