@@ -22,9 +22,7 @@ log = logging.getLogger("prime")
 def cmd_report(settings, store, args) -> date:
     built = pipeline.build(settings, store, args.date)
     if args.no_send:
-        print(built["text"])
-        for alert in built["alerts"]:
-            print("\n" + alert["message"])
+        print(pipeline.preview(built))
     else:
         pipeline.deliver(settings, store, args.date, built)
     print(f"\nОтчёт сохранён: {built['report_file'].relative_to(settings.root)}")
@@ -32,7 +30,8 @@ def cmd_report(settings, store, args) -> date:
 
 
 def cmd_replay(settings, store, args) -> date | None:
-    done = replay.run_next_day(settings, store, send=not args.no_send, fail=args.fail)
+    echo = (lambda built: print(pipeline.preview(built))) if args.no_send else None
+    done = replay.run_next_day(settings, store, send=not args.no_send, fail=args.fail, on_built=echo)
     if done:
         print(f"Обработана дата отчёта {done:%d.%m.%Y}")
     return done

@@ -93,3 +93,16 @@ def deliver(settings: Settings, store: Store, report_date: date, built: dict) ->
         store.mark_sent(report_date, kind)
         sent += 1
     return sent
+
+
+def preview(built: dict) -> str:
+    """То, что ушло бы в Telegram: сообщения по порядку, картинки — именами файлов."""
+    parts = [("сводка", built["text"])]
+    if built.get("chart"):
+        parts.append(("картинка: факторы выручки", str(built["chart"])))
+    if built.get("sber_chart"):
+        parts.append(("картинка: СберИндекс", str(built["sber_chart"])))
+    for alert in built["alerts"]:
+        parts.append((f"алёрт: {alert['rule']}", alert["message"]))
+    return "\n\n".join(f"────── сообщение {i}: {title} ──────\n{body}"
+                       for i, (title, body) in enumerate(parts, 1))
