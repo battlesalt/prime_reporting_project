@@ -12,11 +12,24 @@ import logging
 import sys
 from datetime import date, timedelta
 
-from prime import config, pipeline, replay
+from prime import config, pipeline, replay, telegram
 from prime.log import mask, password_from_dsn, setup_logging
 from prime.store import Store
 
 log = logging.getLogger("prime")
+
+
+def notify_failure(settings: config.Settings, store: Store, command: str, error: Exception) -> None:
+    """Запуск по расписанию упал: сообщаем в Telegram. В тексте только команда, дата и тип ошибки."""
+    if not settings.telegram_token or not settings.chat_id or settings.offline:
+        return
+    try:
+        day = replay.next_report_date(settings, store)
+        text = (f"⛔ prime {command} за {day:%d.%m.%Y}: запуск упал ({type(error).__name__}). "
+                "Подробности в logs/prime.log. Следующий запуск повторит этот день.")
+        telegram.send_message(settings.telegram_token, settings.chat_id, text)
+    except Exception as notify_error:
+        log.warning("не удалось отправить сообщение о сбое: %s", type(notify_error).__name__)
 
 
 def cmd_report(settings, store, args) -> date:
@@ -129,6 +142,8 @@ def main() -> None:
         log.exception("запуск упал")
         if run_id:
             store.run_finished(run_id, "error", mask(f"{type(error).__name__}: {error}", secrets)[:500])
+        if args.command == "replay" and not args.no_send:
+            notify_failure(settings, store, args.command, error)
         sys.exit(1)
     finally:
         store.close()
