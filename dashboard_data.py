@@ -1,0 +1,116 @@
+"""Данные для дашборда: только чтение готовых результатов из data/prime.sqlite.
+
+Дашборд не обращается к учебной базе (требование задания): всё, что он показывает,
+уже посчитали report / replay / backfill. Файл открывается в режиме read-only,
+чтобы дашборд не мешал replay, который в это время может писать по расписанию.
+
+Даты: в таблицах результатов ключ — дата отчёта. На графиках удобнее день,
+который отчёт описывает, поэтому здесь добавляется колонка day = report_date − 1.
+"""
+
+import sqlite3
+from datetime import date, timedelta
+from pathlib import Path
+
+import pandas as pd
+
+
+def connect(db_path: Path) -> sqlite3.Connection:
+    if not db_path.exists():
+        raise FileNotFoundError(f"Нет файла {db_path}: сначала запустите report, replay или backfill")
+    return sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+
+
+def _dates(frame: pd.DataFrame, column: str = "report_date") -> pd.DataFrame:
+    frame[column] = frame[column].map(date.fromisoformat)
+    frame["day"] = frame[column].map(lambda d: d - timedelta(days=1))
+    return frame
+
+
+def report_dates(conn) -> list[date]:
+    rows = conn.execute("select distinct report_date from metrics order by report_date").fetchall()
+    return [date.fromisoformat(r[0]) for r in rows]
+
+
+def metrics(conn, start: date, end: date) -> pd.DataFrame:
+    """Длинная таблица: дата отчёта, день, метрика, значение, достоверность."""
+    frame = pd.read_sql(
+        "select report_date, name, value, reliable from metrics where report_date between ? and ? "
+        "order by report_date",
+        conn, params=(start.isoformat(), end.isoformat()),
+    )
+    frame["reliable"] = frame["reliable"].eq(1)  # NULL не подтверждает достоверность
+    return _dates(frame)
+
+
+def metric_series(long: pd.DataFrame, name: str) -> pd.DataFrame:
+    """Одна метрика по дням: day, value, reliable."""
+    part = long[long["name"] == name][["day", "report_date", "value", "reliable"]]
+    return part.sort_values("day").reset_index(drop=True)
+
+
+def checks(conn, start: date, end: date) -> pd.DataFrame:
+    frame = pd.read_sql(
+        "select report_date, name, status, detail from checks where report_date between ? and ? "
+        "order by report_date, name",
+        conn, params=(start.isoformat(), end.isoformat()),
+    )
+    return _dates(frame)
+
+
+def alerts(conn, start: date, end: date) -> pd.DataFrame:
+    frame = pd.read_sql(
+        "select report_date, rule, kind, value, baseline, score, message from alerts "
+        "where report_date between ? and ? order by report_date desc",
+        conn, params=(start.isoformat(), end.isoformat()),
+    )
+    return _dates(frame)
+
+
+def factors(conn, report_date: date) -> dict[str, float]:
+    rows = conn.execute("select step, value from factors where report_date = ?",
+                        (report_date.isoformat(),)).fetchall()
+    return dict(rows)
+
+
+def fx(conn, currency: str, start: date, end: date) -> pd.DataFrame:
+    frame = pd.read_sql(
+        "select on_date, rate from fx_rates where currency = ? and on_date between ? and ? order by on_date",
+        conn, params=(currency, start.isoformat(), end.isoformat()),
+    )
+    frame["on_date"] = frame["on_date"].map(date.fromisoformat)
+    return frame
+
+
+def sberindex(conn, dataset: str) -> pd.DataFrame:
+    frame = pd.read_sql("select month, category, value from sberindex where dataset = ?",
+                        conn, params=(dataset,))
+    frame["month"] = frame["month"].map(date.fromisoformat)
+    return frame
+
+
+def runs(conn, limit: int = 50) -> pd.DataFrame:
+    return pd.read_sql(
+        "select started_at, finished_at, command, report_date, status, coalesce(detail, '') as detail "
+        "from runs order by id desc limit ?",
+        conn, params=(limit,),
+    )
+
+
+def kpi(long: pd.DataFrame, report_date: date, name: str, compare_days: int = 7) -> tuple:
+    """(значение, значение неделей раньше, достоверно ли) для плитки на дашборде.
+
+    Значение для сравнения возвращается только при достоверности обеих дат.
+    """
+    def get(d):
+        row = long[(long["report_date"] == d) & (long["name"] == name)]
+        if row.empty or pd.isna(row["value"].iloc[0]):
+            return None, False
+        flag = row["reliable"].iloc[0]
+        return float(row["value"].iloc[0]), bool(flag) if pd.notna(flag) else False
+
+    value, reliable = get(report_date)
+    before, before_reliable = get(report_date - timedelta(days=compare_days))
+    if not reliable or not before_reliable:
+        before = None
+    return value, before, reliable
