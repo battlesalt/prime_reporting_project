@@ -90,28 +90,36 @@ def ensure_fx(store: Store, settings: Settings, days: list[date]) -> dict:
 
 def ensure_sberindex(store: Store, settings: Settings, day: date) -> dict:
     """СберИндекс: скачать не чаще раза в refresh_days дней, иначе взять сохранённую копию.
-
-    status: fresh — скачан сейчас; cache — взята копия (свежая или потому, что сайт не ответил);
-    missing — ни файла, ни копии; off — источник не настроен.
+    После неудачной попытки сайт не трогаем сутки: иначе каждый запуск replay ждёт тайм-ауты.
+    status: fresh — скачан сейчас; cache — взята копия; missing — ни файла, ни копии; off — не настроен.
     """
     cfg = settings.sberindex
     if not cfg:
         return {"status": "off", "data": None, "loaded_at": None, "failed": False}
     dataset = cfg["dataset"]
-    key = f"sberindex:{dataset}:loaded_at"
-    loaded = store.get_state(key)
+    loaded_key = f"sberindex:{dataset}:loaded_at"
+    failed_key = f"sberindex:{dataset}:failed_at"
+    loaded = store.get_state(loaded_key)
     loaded_at = datetime.fromisoformat(loaded) if loaded else None
+    failed_raw = store.get_state(failed_key)
+    failed_at = datetime.fromisoformat(failed_raw) if failed_raw else None
     now = datetime.now(timezone.utc)
 
     status, failed = "cache", False
-    if loaded_at is None or now - loaded_at >= timedelta(days=cfg["refresh_days"]):
+    due = loaded_at is None or now - loaded_at >= timedelta(days=cfg["refresh_days"])
+    tried_recently = failed_at is not None and now - failed_at < timedelta(days=1)
+    if due and tried_recently:
+        failed = True
+        log.info("СберИндекс %s: сайт не отвечал меньше суток назад, повторно не пробуем", dataset)
+    elif due:
         try:
             store.save_sberindex(dataset, sberindex.download(dataset))
-            store.set_state(key, now.isoformat(timespec="seconds"))
+            store.set_state(loaded_key, now.isoformat(timespec="seconds"))
             loaded_at, status = now, "fresh"
             log.info("СберИндекс %s: файл скачан", dataset)
         except Exception as error:
             failed = True
+            store.set_state(failed_key, now.isoformat(timespec="seconds"))
             log.warning("СберИндекс %s: не скачан (%s), берём сохранённую копию", dataset, type(error).__name__)
     else:
         log.info("СберИндекс %s: копия от %s, обновление раз в %d дн.", dataset, loaded_at.date(), cfg["refresh_days"])

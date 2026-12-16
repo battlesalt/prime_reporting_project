@@ -17,6 +17,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from prime.context import Context
+from prime.checks import bad_days
 
 
 def _week(ctx: Context, days) -> tuple[float, float, float] | None:
@@ -30,8 +31,11 @@ def _week(ctx: Context, days) -> tuple[float, float, float] | None:
 
 
 def decompose(ctx: Context) -> dict[str, float]:
-    cur = _week(ctx, ctx.week())
-    prev = _week(ctx, ctx.week(ctx.day - timedelta(days=7)))
+    this_week, prev_week = ctx.week(), ctx.week(ctx.day - timedelta(days=7))
+    window = this_week + prev_week
+    if bad_days(ctx, window, "payments") or bad_days(ctx, window, "subscriptions"):
+        return {}
+    cur, prev = _week(ctx, this_week), _week(ctx, prev_week)
     if cur is None or prev is None:
         return {}
     (a1, f1, p1), (a0, f0, p0) = cur, prev

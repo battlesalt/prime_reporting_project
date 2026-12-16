@@ -62,7 +62,7 @@ def load_settings(root: Path = ROOT) -> Settings:
     return Settings(
         root=root,
         timezone=cfg["report"]["timezone"],
-        replay_start=date.fromisoformat(cfg["report"]["replay_start"]),
+        replay_start=date.fromisoformat(os.getenv("PRIME_REPLAY_START") or cfg["report"]["replay_start"]),
         last_data_day=date.fromisoformat(cfg["report"]["last_data_day"]),
         source=cfg["data"]["source"],
         schema=schema,

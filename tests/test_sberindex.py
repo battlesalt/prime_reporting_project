@@ -81,3 +81,16 @@ def test_no_file_no_cache(env, monkeypatch):
     assert "данные СберИндекса получить не удалось" in built["text"]
     assert built["sber_chart"] is None                              # нет данных — нет графика
 
+
+def test_failed_download_not_retried_within_a_day(env, monkeypatch):
+    settings, store = env
+    calls = []
+
+    def down(url, params=None):
+        calls.append(url)
+        raise ConnectionError("сайт недоступен")
+
+    monkeypatch.setattr(sberindex, "get", down)
+    extract.ensure_sberindex(store, settings, date(2026, 8, 23))
+    extract.ensure_sberindex(store, settings, date(2026, 8, 24))
+    assert len(calls) == 1

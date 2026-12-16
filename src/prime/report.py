@@ -28,13 +28,14 @@ def delta(cur, prev) -> str:
 
 def _v(m: dict, name: str, fmt) -> str:
     item = m[name]
-    if item["value"] is None:
+    if item["value"] is None or (item["value"] == 0 and not item["reliable"]):
         return "нет данных"
     text = fmt(item["value"])
     return text if item["reliable"] else text + " ⚠️"
 
 
-def format_report(ctx: Context, m: dict, checks: list[dict], factors: dict, alerts: list[dict]) -> str:
+def format_report(ctx: Context, m: dict, checks: list[dict], factors: dict, alerts: list[dict],
+                  notes: list[str] | None = None) -> str:
     day = ctx.day
     kinds = {"working": "рабочий день", "weekend": "выходной", "holiday": "праздник"}
     lines = [
@@ -66,6 +67,9 @@ def format_report(ctx: Context, m: dict, checks: list[dict], factors: dict, aler
                   f"  подписки: {factors['active']:+,.0f} ₽".replace(",", " "),
                   f"  платежей на подписку: {factors['frequency']:+,.0f} ₽".replace(",", " "),
                   f"  средний платёж: {factors['price']:+,.0f} ₽".replace(",", " ")]
+    else:
+        lines += ["", "Почему изменилась выручка",
+                  "  не рассчитано: за последние две недели есть дни с неполными данными"]
 
     usd, usd_week = ctx.fx.get((day, "USD")), ctx.fx.get((day - timedelta(days=7), "USD"))
     lines += ["", "Внешний фон"]
@@ -94,8 +98,14 @@ def format_report(ctx: Context, m: dict, checks: list[dict], factors: dict, aler
     bad = [c for c in checks if c["status"] in ("fail", "warn")]
     lines += ["", f"Проверки данных: {len(checks) - len(bad)} из {len(checks)} в порядке"]
     lines += [f"  {'❌' if c['status'] == 'fail' else '⚠️'} {c['detail']}" for c in bad]
-    business = [a for a in alerts if a["kind"] == "business"]
-    lines.append(f"Предупреждений: {len(business)}" if business else "Предупреждений нет")
+    warnings = [a for a in alerts if a["kind"] != "info"]
+    if warnings:
+        lines.append(f"Предупреждений: {len(warnings)}")
+    elif notes:
+        lines.append("Новых предупреждений нет")
+    else:
+        lines.append("Предупреждений нет")
+    lines += [f"  • {note}" for note in notes or []]
     if any(not item["reliable"] and item["value"] is not None for item in m.values()):
         lines.append("⚠️ — метрика посчитана по неполным данным")
     return "\n".join(lines)

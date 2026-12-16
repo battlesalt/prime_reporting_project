@@ -20,9 +20,17 @@ from prime.store import Store
 log = logging.getLogger(__name__)
 
 
+class NoDataForDate(ValueError):
+    """Отчёт за дату, для которой в учебной базе уже нет данных."""
+
 def build(settings: Settings, store: Store, report_date: date) -> dict:
     """Шаги 1–6: посчитать и сохранить. Возвращает всё, что нужно для отправки."""
     day = report_date - timedelta(days=1)
+    if day > settings.last_data_day:
+        raise NoDataForDate(
+            f"В учебной базе данные заканчиваются {settings.last_data_day:%d.%m.%Y}: отчёт на "
+            f"{report_date:%d.%m.%Y} построить нельзя, последний возможный — на "
+            f"{settings.last_data_day + timedelta(days=1):%d.%m.%Y}.")
     start = day - timedelta(days=settings.lookback_days)
     log.info("отчёт на %s: анализируем %s, история с %s", report_date, day, start)
 
@@ -36,10 +44,8 @@ def build(settings: Settings, store: Store, report_date: date) -> dict:
                   nonworking=nonworking, calendar_source=cal_source, fx=fx, mau=mau, sber=sber)
     check_rows = checks.run_checks(ctx)
     metric_rows = metrics.compute(ctx)
-    alerts = anomalies.business_alerts(ctx)
-    data_alert = anomalies.data_alert(ctx, check_rows)
-    if data_alert:
-        alerts.insert(0, data_alert)
+    found = anomalies.analyze(ctx)
+    alerts = found.alerts
     fac = factors.decompose(ctx)
 
     store.save_report(report_date, metric_rows, check_rows, alerts, fac)
@@ -47,7 +53,7 @@ def build(settings: Settings, store: Store, report_date: date) -> dict:
              len(metric_rows), len(check_rows), sum(c["status"] != "ok" for c in check_rows), len(alerts))
 
     m = metrics.as_dict(metric_rows)
-    text = report.format_report(ctx, m, check_rows, fac, alerts)
+    text = report.format_report(ctx, m, check_rows, fac, alerts, found.notes)
     out = settings.out_dir
     out.mkdir(parents=True, exist_ok=True)
     report_file = out / f"report_{report_date}.txt"
@@ -61,7 +67,9 @@ def build(settings: Settings, store: Store, report_date: date) -> dict:
         cfg = settings.sberindex
         sber_chart = charts.sberindex_chart(store.sberindex(cfg["dataset"]), sber["data"]["month"],
                                             cfg["categories"], out / f"sberindex_{report_date}.png")
-    return {"text": text, "alerts": alerts, "chart": chart, "sber_chart": sber_chart, "report_file": report_file}
+    sber_month = sber["data"]["month"] if sber.get("data") else None
+    return {"text": text, "alerts": alerts, "chart": chart, "sber_chart": sber_chart,
+            "sber_month": sber_month, "report_file": report_file}
 
 
 def deliver(settings: Settings, store: Store, report_date: date, built: dict) -> int:
@@ -74,7 +82,7 @@ def deliver(settings: Settings, store: Store, report_date: date, built: dict) ->
     if built["chart"]:
         queue.append(("chart", lambda: telegram.send_photo(token, chat, built["chart"], "Факторы изменения выручки")))
     if built.get("sber_chart"):
-        queue.append(("chart_sberindex", lambda: telegram.send_photo(
+        queue.append((f"chart_sberindex:{built['sber_month']:%Y-%m}", lambda: telegram.send_photo(
             token, chat, built["sber_chart"], "Внешний фон: реальные расходы населения (СберИндекс)")))
     for alert in built["alerts"]:
         queue.append((f"alert:{alert['rule']}",
@@ -82,10 +90,25 @@ def deliver(settings: Settings, store: Store, report_date: date, built: dict) ->
 
     sent = 0
     for kind, send in queue:
-        if store.was_sent(report_date, kind):
-            log.info("telegram: %s за %s уже отправлен — пропускаем", kind, report_date)
+        # график СберИндекса раз в месяц: проверяем отправку за любую дату, остальное — за эту
+        already = store.was_sent_ever(kind) if kind.startswith("chart_sberindex:") else store.was_sent(report_date, kind)
+        if already:
+            log.info("telegram: %s за %s уже отправлен, пропускаем", kind, report_date)
             continue
         send()
         store.mark_sent(report_date, kind)
         sent += 1
     return sent
+
+
+def preview(built: dict) -> str:
+    """То, что ушло бы в Telegram: сообщения по порядку, картинки — именами файлов."""
+    parts = [("сводка", built["text"])]
+    if built.get("chart"):
+        parts.append(("картинка: факторы выручки", str(built["chart"])))
+    if built.get("sber_chart"):
+        parts.append(("картинка: СберИндекс", str(built["sber_chart"])))
+    for alert in built["alerts"]:
+        parts.append((f"алёрт: {alert['rule']}", alert["message"]))
+    return "\n\n".join(f"────── сообщение {i}: {title} ──────\n{body}"
+                       for i, (title, body) in enumerate(parts, 1))

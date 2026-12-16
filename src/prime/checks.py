@@ -137,7 +137,8 @@ def run_checks(ctx: Context) -> list[dict]:
         if sber["status"] == "missing":
             ok, detail = False, "СберИндекс: данных нет — сайт не ответил, сохранённой копии нет"
         elif sber.get("failed"):
-            ok, detail = False, f"СберИндекс не ответил, взята копия от {sber['loaded_at']:%d.%m.%Y}"
+            when = f"{sber['loaded_at']:%d.%m.%Y}" if sber.get("loaded_at") else "неизвестной даты"
+            ok, detail = False, f"СберИндекс не ответил, взята копия от {when}"
         elif sber["data"] is None:
             ok, detail = False, "СберИндекс: к этой дате ещё не опубликован ни один месяц"
         else:

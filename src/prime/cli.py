@@ -12,19 +12,30 @@ import logging
 import sys
 from datetime import date, timedelta
 
-from prime import config, pipeline, replay
+from prime import config, pipeline, replay, telegram
 from prime.log import mask, password_from_dsn, setup_logging
 from prime.store import Store
 
 log = logging.getLogger("prime")
 
 
+def notify_failure(settings: config.Settings, store: Store, command: str, error: Exception) -> None:
+    """Запуск по расписанию упал: сообщаем в Telegram. В тексте только команда, дата и тип ошибки."""
+    if not settings.telegram_token or not settings.chat_id or settings.offline:
+        return
+    try:
+        day = replay.next_report_date(settings, store)
+        text = (f"⛔ prime {command} за {day:%d.%m.%Y}: запуск упал ({type(error).__name__}). "
+                "Подробности в logs/prime.log. Следующий запуск повторит этот день.")
+        telegram.send_message(settings.telegram_token, settings.chat_id, text)
+    except Exception as notify_error:
+        log.warning("не удалось отправить сообщение о сбое: %s", type(notify_error).__name__)
+
+
 def cmd_report(settings, store, args) -> date:
     built = pipeline.build(settings, store, args.date)
     if args.no_send:
-        print(built["text"])
-        for alert in built["alerts"]:
-            print("\n" + alert["message"])
+        print(pipeline.preview(built))
     else:
         pipeline.deliver(settings, store, args.date, built)
     print(f"\nОтчёт сохранён: {built['report_file'].relative_to(settings.root)}")
@@ -32,7 +43,8 @@ def cmd_report(settings, store, args) -> date:
 
 
 def cmd_replay(settings, store, args) -> date | None:
-    done = replay.run_next_day(settings, store, send=not args.no_send, fail=args.fail)
+    echo = (lambda built: print(pipeline.preview(built))) if args.no_send else None
+    done = replay.run_next_day(settings, store, send=not args.no_send, fail=args.fail, on_built=echo)
     if done:
         print(f"Обработана дата отчёта {done:%d.%m.%Y}")
     return done
@@ -42,7 +54,7 @@ def cmd_backfill(settings, store, args) -> None:
     day, n_alerts = args.start, 0
     while day <= args.end:
         built = pipeline.build(settings, store, day)
-        n_alerts += len(built["alerts"])
+        n_alerts += sum(a["kind"] != "info" for a in built["alerts"])
         day += timedelta(days=1)
     print(f"Пересчитано дат: {(args.end - args.start).days + 1}, предупреждений: {n_alerts}. В Telegram ничего не отправлялось")
 
@@ -119,11 +131,19 @@ def main() -> None:
         result = handlers[args.command](settings, store, args)
         if run_id:
             store.run_finished(run_id, "ok", report_date=result if isinstance(result, date) else None)
+    except pipeline.NoDataForDate as error:
+        log.error("%s", error)
+        print(error)
+        if run_id:
+            store.run_finished(run_id, "error", str(error)[:500])
+        sys.exit(2)
     except Exception as error:
         # Без этого ошибка уйдёт в терминал, которого у запуска по расписанию нет
         log.exception("запуск упал")
         if run_id:
             store.run_finished(run_id, "error", mask(f"{type(error).__name__}: {error}", secrets)[:500])
+        if args.command == "replay" and not args.no_send:
+            notify_failure(settings, store, args.command, error)
         sys.exit(1)
     finally:
         store.close()
