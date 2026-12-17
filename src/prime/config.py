@@ -41,6 +41,8 @@ class Settings:
     # repr=False: секреты не печатаются, даже если записать в журнал настройки целиком
     dsn: str = field(repr=False, default="")
     telegram_token: str = field(repr=False, default="")
+    # Ключ для кнопки «Посчитать отчёт» в дашборде. Пусто — кнопки нет.
+    dashboard_key: str = field(repr=False, default="")
 
     @property
     def tz(self) -> ZoneInfo:
@@ -81,6 +83,7 @@ def load_settings(root: Path = ROOT) -> Settings:
         out_dir=root / "out",
         dsn=os.getenv("PRIME_DSN", ""),
         telegram_token=os.getenv("TELEGRAM_TOKEN", ""),
+        dashboard_key=os.getenv("PRIME_DASHBOARD_KEY", ""),
     )
 
 

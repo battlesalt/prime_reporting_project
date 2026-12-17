@@ -10,7 +10,7 @@ report / replay / backfill. К учебной базе не обращается
 """
 
 from contextlib import closing
-from datetime import timedelta
+from datetime import date, timedelta
 
 import matplotlib.pyplot as plt
 import streamlit as st
@@ -22,6 +22,8 @@ from prime.sources import sberindex
 
 st.set_page_config(page_title="ПРАЙМ · мониторинг", layout="centered")
 settings = load_settings()
+# Первый день данных в учебной базе — 06.01.2025, значит, первый возможный отчёт — на 07.01.2025.
+FIRST_REPORT_DATE = date(2025, 1, 7)
 
 RULE_TITLES = {
     "cancellations_spike": "Всплеск отмен подписок",
@@ -137,8 +139,40 @@ for row in (tiles[:2], tiles[2:]):
                 delta = None if before in (None, 0) else f"{value / before - 1:+.1%} к неделе раньше".replace(".", ",")
                 st.metric(label + ("" if reliable else " ⚠️"), fmt(value), delta, delta_color=color)
 
-tab_metrics, tab_quality, tab_alerts, tab_factors, tab_external, tab_runs = st.tabs(
-    ["Метрики", "Качество данных", "Аномалии", "Факторы", "Внешний фон", "Запуски"])
+tab_summary, tab_metrics, tab_quality, tab_alerts, tab_factors, tab_external, tab_runs = st.tabs(
+    ["Сводка", "Метрики", "Качество данных", "Аномалии", "Факторы", "Внешний фон", "Запуски"])
+
+with tab_summary:
+    if settings.dashboard_key:
+        with st.expander("Посчитать отчёт за любую дату (как prime report --date ... --no-send)"):
+            st.caption("Считает по учебной базе и сохраняет результат; в Telegram ничего не отправляет. "
+                       "Расчёт занимает до пары минут.")
+            last_possible = settings.last_data_day + timedelta(days=1)
+            # В хранилище может оказаться дата за пределами учебных данных (например, от старых запусков) —
+            # значение по умолчанию держим внутри допустимого диапазона, иначе Streamlit падает.
+            run_date = st.date_input("Дата отчёта", value=min(max(last, FIRST_REPORT_DATE), last_possible),
+                                     min_value=FIRST_REPORT_DATE, max_value=last_possible, format="DD.MM.YYYY",
+                                     key="run_date")
+            entered = st.text_input("Ключ доступа", type="password", key="run_key")
+            if st.button("Посчитать"):
+                if not dd.key_ok(entered, settings.dashboard_key):
+                    st.error("Неверный ключ доступа.")
+                else:
+                    with st.spinner(f"Считаю отчёт на {run_date:%d.%m.%Y}…"):
+                        ok, output = dd.run_report(settings.root, run_date)
+                    if ok:
+                        st.cache_data.clear()  # новая дата сразу появится в списке «Отчёт на дату»
+                        st.success(f"Отчёт на {run_date:%d.%m.%Y} посчитан и сохранён.")
+                        st.text(output)
+                    else:
+                        st.error(output)
+    text = dd.report_text(settings.out_dir, selected)
+    if text is None:
+        st.info(f"Текст сводки на {selected:%d.%m.%Y} не сохранён в out/: метрики есть, а файл отчёта "
+                "на этой машине не создавался. Пересчитать: `uv run prime report --date ... --no-send`.")
+    else:
+        st.caption("Та же сводка, что приходит в Telegram, вместе с текстом предупреждений.")
+        st.text(text)
 
 with tab_metrics:
     st.caption("Ось X — день, который описывает отчёт. 🟠 — сработало правило аномалий; "
@@ -202,6 +236,8 @@ with tab_external:
         st.info("Внешних данных за период нет.")
 
 with tab_runs:
+    with closing(dd.connect(settings.db_path)) as conn:
+        st.write(f"Следующая дата отчёта для replay: **{dd.next_replay_date(conn, settings.replay_start):%d.%m.%Y}**")
     st.caption("Журнал запусков: report, replay по расписанию и backfill. Ошибки — в колонке detail.")
     st.dataframe(data["runs"], hide_index=True)
 

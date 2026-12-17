@@ -8,7 +8,11 @@
 который отчёт описывает, поэтому здесь добавляется колонка day = report_date − 1.
 """
 
+import hmac
+import os
 import sqlite3
+import subprocess
+import sys
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -89,6 +93,18 @@ def sberindex(conn, dataset: str) -> pd.DataFrame:
     return frame
 
 
+def report_text(out_dir: Path, report_date: date) -> str | None:
+    """Текст сводки, который ушёл (или ушёл бы) в Telegram: pipeline сохраняет его в out/report_<дата>.txt."""
+    path = out_dir / f"report_{report_date}.txt"
+    return path.read_text(encoding="utf-8").strip() if path.exists() else None
+
+
+def next_replay_date(conn, replay_start: date) -> date:
+    """Какую дату отчёта возьмёт следующий replay. Та же логика, что replay.next_report_date, но только чтение."""
+    row = conn.execute("select value from state where key = 'replay_last_done'").fetchone()
+    return replay_start if row is None else date.fromisoformat(row[0]) + timedelta(days=1)
+
+
 def runs(conn, limit: int = 50) -> pd.DataFrame:
     return pd.read_sql(
         "select started_at, finished_at, command, report_date, status, coalesce(detail, '') as detail "
@@ -114,3 +130,33 @@ def kpi(long: pd.DataFrame, report_date: date, name: str, compare_days: int = 7)
     if not reliable or not before_reliable:
         before = None
     return value, before, reliable
+
+
+def key_ok(entered: str, expected: str) -> bool:
+    """Ключ для пересчёта. Пустой ожидаемый ключ — кнопка выключена. compare_digest: сравнение без подсказки по времени."""
+    return bool(expected) and hmac.compare_digest(entered.encode(), expected.encode())
+
+
+def run_report(root: Path, report_date: date, timeout: int = 300) -> tuple[bool, str]:
+    """Пересчитать отчёт за дату — ровно то же, что `uv run prime report --date ... --no-send`.
+
+    Запускается отдельным процессом через CLI, а не вызовом pipeline из дашборда: так запуск попадает
+    в журнал runs и logs/prime.log, ждёт общую блокировку с replay и не держит соединения дашборда.
+    В Telegram ничего не отправляется.
+    """
+    command = [sys.executable, "-m", "prime.cli", "report", "--date", report_date.isoformat(), "--no-send"]
+    # PRIME_LOCK_WAIT: если идёт replay — не ждём минуту, а сразу говорим.
+    # PYTHONIOENCODING: на Windows дочерний Python печатает в кодировке консоли (cp1251), и чтение как UTF-8
+    # молча теряет весь вывод. Заставляем его писать в UTF-8, а нечитаемые символы заменяем, а не падаем.
+    env = {**os.environ, "PRIME_LOCK_WAIT": "5", "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    try:
+        done = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False, f"Расчёт не уложился в {timeout // 60} мин. Подробности — в logs/prime.log."
+    output = (done.stdout or "").strip()
+    if done.returncode == 0:
+        return True, output
+    # Текст ошибки — то, что CLI сам печатает пользователю; трейсбек остаётся в logs/prime.log
+    message = output.splitlines()[-1:] or ["см. logs/prime.log"]
+    return False, f"Расчёт не выполнен (код {done.returncode}): {message[0]}"
