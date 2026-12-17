@@ -160,6 +160,8 @@ src/prime/
 schtasks /Create /TN prime-replay /SC MINUTE /MO 1 /TR "cmd /c cd /d C:\ПУТЬ\prime-monitor && %USERPROFILE%\.local\bin\uv.exe run prime replay >> logs\task.log 2>&1"
 ```
 
+Развёртывание на сервере: deploy/SERVER.md
+
 ## Известные ограничения — ДОПОЛНИТЬ
 
 - Момент отмены берётся из `ended_at`; если подписка отменяется заранее, а `ended_at` — конец оплаченного периода, отмена учитывается позже решения клиента.
