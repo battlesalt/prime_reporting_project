@@ -147,8 +147,11 @@ with tab_summary:
         with st.expander("Посчитать отчёт за любую дату (как prime report --date ... --no-send)"):
             st.caption("Считает по учебной базе и сохраняет результат; в Telegram ничего не отправляет. "
                        "Расчёт занимает до пары минут.")
-            run_date = st.date_input("Дата отчёта", value=last, min_value=FIRST_REPORT_DATE,
-                                     max_value=settings.last_data_day + timedelta(days=1), format="DD.MM.YYYY",
+            last_possible = settings.last_data_day + timedelta(days=1)
+            # В хранилище может оказаться дата за пределами учебных данных (например, от старых запусков) —
+            # значение по умолчанию держим внутри допустимого диапазона, иначе Streamlit падает.
+            run_date = st.date_input("Дата отчёта", value=min(max(last, FIRST_REPORT_DATE), last_possible),
+                                     min_value=FIRST_REPORT_DATE, max_value=last_possible, format="DD.MM.YYYY",
                                      key="run_date")
             entered = st.text_input("Ключ доступа", type="password", key="run_key")
             if st.button("Посчитать"):
