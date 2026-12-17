@@ -145,14 +145,18 @@ def run_report(root: Path, report_date: date, timeout: int = 300) -> tuple[bool,
     В Telegram ничего не отправляется.
     """
     command = [sys.executable, "-m", "prime.cli", "report", "--date", report_date.isoformat(), "--no-send"]
-    env = {**os.environ, "PRIME_LOCK_WAIT": "5"}  # если идёт replay — не ждём минуту, а сразу говорим
+    # PRIME_LOCK_WAIT: если идёт replay — не ждём минуту, а сразу говорим.
+    # PYTHONIOENCODING: на Windows дочерний Python печатает в кодировке консоли (cp1251), и чтение как UTF-8
+    # молча теряет весь вывод. Заставляем его писать в UTF-8, а нечитаемые символы заменяем, а не падаем.
+    env = {**os.environ, "PRIME_LOCK_WAIT": "5", "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
     try:
         done = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True,
-                              encoding="utf-8", timeout=timeout)
+                              encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
         return False, f"Расчёт не уложился в {timeout // 60} мин. Подробности — в logs/prime.log."
+    output = (done.stdout or "").strip()
     if done.returncode == 0:
-        return True, done.stdout.strip()
+        return True, output
     # Текст ошибки — то, что CLI сам печатает пользователю; трейсбек остаётся в logs/prime.log
-    message = done.stdout.strip().splitlines()[-1:] or ["см. logs/prime.log"]
+    message = output.splitlines()[-1:] or ["см. logs/prime.log"]
     return False, f"Расчёт не выполнен (код {done.returncode}): {message[0]}"
