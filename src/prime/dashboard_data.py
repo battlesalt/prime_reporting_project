@@ -89,6 +89,18 @@ def sberindex(conn, dataset: str) -> pd.DataFrame:
     return frame
 
 
+def report_text(out_dir: Path, report_date: date) -> str | None:
+    """Текст сводки, который ушёл (или ушёл бы) в Telegram: pipeline сохраняет его в out/report_<дата>.txt."""
+    path = out_dir / f"report_{report_date}.txt"
+    return path.read_text(encoding="utf-8").strip() if path.exists() else None
+
+
+def next_replay_date(conn, replay_start: date) -> date:
+    """Какую дату отчёта возьмёт следующий replay. Та же логика, что replay.next_report_date, но только чтение."""
+    row = conn.execute("select value from state where key = 'replay_last_done'").fetchone()
+    return replay_start if row is None else date.fromisoformat(row[0]) + timedelta(days=1)
+
+
 def runs(conn, limit: int = 50) -> pd.DataFrame:
     return pd.read_sql(
         "select started_at, finished_at, command, report_date, status, coalesce(detail, '') as detail "

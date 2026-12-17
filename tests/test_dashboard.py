@@ -206,3 +206,22 @@ def test_factors_zero_active_subscriptions():
     assert sum(result[key] for key in ("active", "frequency", "price")) == pytest.approx(
         result["revenue_curr"] - result["revenue_prev"]
     )
+
+
+def test_summary_text_and_next_replay_date(tmp_path):
+    """Вкладка «Сводка» и дата следующего replay: без снимка данных, на пустой SQLite."""
+    (tmp_path / "report_2026-08-24.txt").write_text("Сводка на 24.08\n", encoding="utf-8")
+    assert dd.report_text(tmp_path, date(2026, 8, 24)) == "Сводка на 24.08"
+    assert dd.report_text(tmp_path, date(2026, 8, 25)) is None
+
+    db = tmp_path / "prime.sqlite"
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute("create table state (key text primary key, value text not null)")
+        conn.commit()
+    with closing(dd.connect(db)) as conn:
+        assert dd.next_replay_date(conn, date(2026, 3, 1)) == date(2026, 3, 1)
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute("insert into state values ('replay_last_done', '2026-08-24')")
+        conn.commit()
+    with closing(dd.connect(db)) as conn:
+        assert dd.next_replay_date(conn, date(2026, 3, 1)) == date(2026, 8, 25)
