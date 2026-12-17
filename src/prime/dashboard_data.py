@@ -8,7 +8,11 @@
 который отчёт описывает, поэтому здесь добавляется колонка day = report_date − 1.
 """
 
+import hmac
+import os
 import sqlite3
+import subprocess
+import sys
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -126,3 +130,29 @@ def kpi(long: pd.DataFrame, report_date: date, name: str, compare_days: int = 7)
     if not reliable or not before_reliable:
         before = None
     return value, before, reliable
+
+
+def key_ok(entered: str, expected: str) -> bool:
+    """Ключ для пересчёта. Пустой ожидаемый ключ — кнопка выключена. compare_digest: сравнение без подсказки по времени."""
+    return bool(expected) and hmac.compare_digest(entered.encode(), expected.encode())
+
+
+def run_report(root: Path, report_date: date, timeout: int = 300) -> tuple[bool, str]:
+    """Пересчитать отчёт за дату — ровно то же, что `uv run prime report --date ... --no-send`.
+
+    Запускается отдельным процессом через CLI, а не вызовом pipeline из дашборда: так запуск попадает
+    в журнал runs и logs/prime.log, ждёт общую блокировку с replay и не держит соединения дашборда.
+    В Telegram ничего не отправляется.
+    """
+    command = [sys.executable, "-m", "prime.cli", "report", "--date", report_date.isoformat(), "--no-send"]
+    env = {**os.environ, "PRIME_LOCK_WAIT": "5"}  # если идёт replay — не ждём минуту, а сразу говорим
+    try:
+        done = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True,
+                              encoding="utf-8", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False, f"Расчёт не уложился в {timeout // 60} мин. Подробности — в logs/prime.log."
+    if done.returncode == 0:
+        return True, done.stdout.strip()
+    # Текст ошибки — то, что CLI сам печатает пользователю; трейсбек остаётся в logs/prime.log
+    message = done.stdout.strip().splitlines()[-1:] or ["см. logs/prime.log"]
+    return False, f"Расчёт не выполнен (код {done.returncode}): {message[0]}"

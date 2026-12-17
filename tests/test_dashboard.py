@@ -50,6 +50,10 @@ def fake_streamlit(shown: list, period=None):
     st.date_input = lambda label, value=None, **kwargs: value if period is None else period
     st.selectbox = lambda label, options, **kwargs: options[0]
     st.radio = lambda label, options, **kwargs: options[0]
+    st.button = lambda label, **kwargs: False
+    st.text_input = lambda label, **kwargs: ""
+    st.error = record("error")
+    st.spinner = block
     st.columns = lambda n: [block() for _ in range(n)]
     st.tabs = lambda names: [block() for _ in names]
     st.expander = lambda label, **kwargs: (shown.append(("expander", label)), block())[1]
@@ -225,3 +229,27 @@ def test_summary_text_and_next_replay_date(tmp_path):
         conn.commit()
     with closing(dd.connect(db)) as conn:
         assert dd.next_replay_date(conn, date(2026, 3, 1)) == date(2026, 8, 25)
+
+
+def test_dashboard_key():
+    assert dd.key_ok("s3cret-key", "s3cret-key")
+    assert not dd.key_ok("wrong", "s3cret-key")
+    assert not dd.key_ok("", "")  # ключ не задан — кнопка выключена, пустой ввод не проходит
+
+
+def test_run_report_reports_cli_errors_and_respects_lock(tmp_path, monkeypatch):
+    """Кнопка запускает настоящий CLI. Без учебной базы проверяем два исхода, которые не ходят в сеть:
+    дата после конца данных и занятая блокировка (идёт replay)."""
+    from filelock import FileLock
+
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.setenv("PRIME_CONFIG", str(root / "config.toml"))
+    monkeypatch.setenv("PRIME_DB_PATH", str(tmp_path / "prime.sqlite"))
+    monkeypatch.setenv("PRIME_OFFLINE", "1")
+
+    ok, message = dd.run_report(root, date(2026, 12, 1))
+    assert not ok and "данные заканчиваются" in message
+
+    with FileLock(str(tmp_path / "prime.lock")):
+        ok, message = dd.run_report(root, date(2026, 8, 24))
+    assert not ok and "ещё идёт" in message

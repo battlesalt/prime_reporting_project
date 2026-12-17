@@ -10,7 +10,7 @@ report / replay / backfill. К учебной базе не обращается
 """
 
 from contextlib import closing
-from datetime import timedelta
+from datetime import date, timedelta
 
 import matplotlib.pyplot as plt
 import streamlit as st
@@ -22,6 +22,8 @@ from prime.sources import sberindex
 
 st.set_page_config(page_title="ПРАЙМ · мониторинг", layout="centered")
 settings = load_settings()
+# Первый день данных в учебной базе — 06.01.2025, значит, первый возможный отчёт — на 07.01.2025.
+FIRST_REPORT_DATE = date(2025, 1, 7)
 
 RULE_TITLES = {
     "cancellations_spike": "Всплеск отмен подписок",
@@ -141,6 +143,26 @@ tab_summary, tab_metrics, tab_quality, tab_alerts, tab_factors, tab_external, ta
     ["Сводка", "Метрики", "Качество данных", "Аномалии", "Факторы", "Внешний фон", "Запуски"])
 
 with tab_summary:
+    if settings.dashboard_key:
+        with st.expander("Посчитать отчёт за любую дату (как prime report --date ... --no-send)"):
+            st.caption("Считает по учебной базе и сохраняет результат; в Telegram ничего не отправляет. "
+                       "Расчёт занимает до пары минут.")
+            run_date = st.date_input("Дата отчёта", value=last, min_value=FIRST_REPORT_DATE,
+                                     max_value=settings.last_data_day + timedelta(days=1), format="DD.MM.YYYY",
+                                     key="run_date")
+            entered = st.text_input("Ключ доступа", type="password", key="run_key")
+            if st.button("Посчитать"):
+                if not dd.key_ok(entered, settings.dashboard_key):
+                    st.error("Неверный ключ доступа.")
+                else:
+                    with st.spinner(f"Считаю отчёт на {run_date:%d.%m.%Y}…"):
+                        ok, output = dd.run_report(settings.root, run_date)
+                    if ok:
+                        st.cache_data.clear()  # новая дата сразу появится в списке «Отчёт на дату»
+                        st.success(f"Отчёт на {run_date:%d.%m.%Y} посчитан и сохранён.")
+                        st.text(output)
+                    else:
+                        st.error(output)
     text = dd.report_text(settings.out_dir, selected)
     if text is None:
         st.info(f"Текст сводки на {selected:%d.%m.%Y} не сохранён в out/: метрики есть, а файл отчёта "

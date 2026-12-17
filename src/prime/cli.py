@@ -9,8 +9,11 @@
 
 import argparse
 import logging
+import os
 import sys
 from datetime import date, timedelta
+
+from filelock import FileLock, Timeout
 
 from prime import config, pipeline, replay, telegram
 from prime.log import mask, password_from_dsn, setup_logging
@@ -122,6 +125,19 @@ def main() -> None:
     log.info("запуск: prime %s", " ".join(sys.argv[1:]))
     log.info("настройки: %s", settings)
 
+    # Один считающий запуск за раз: replay из cron, report из терминала или из дашборда.
+    # Два запуска одновременно писали бы в одну SQLite и могли бы отправить одно и то же дважды.
+    lock = None
+    if args.command in ("report", "replay", "backfill"):
+        settings.db_path.parent.mkdir(parents=True, exist_ok=True)
+        lock = FileLock(settings.db_path.with_suffix(".lock"))
+        try:
+            lock.acquire(timeout=float(os.getenv("PRIME_LOCK_WAIT", "60")))
+        except Timeout:
+            log.error("prime %s: другой запуск ещё идёт, этот не выполнен", args.command)
+            print("Другой запуск (replay, report или backfill) ещё идёт. Повторите через минуту.")
+            sys.exit(3)
+
     store = Store(settings.db_path)
     handlers = {"report": cmd_report, "replay": cmd_replay, "backfill": cmd_backfill,
                 "status": cmd_status, "check": cmd_check}
@@ -140,6 +156,7 @@ def main() -> None:
     except Exception as error:
         # Без этого ошибка уйдёт в терминал, которого у запуска по расписанию нет
         log.exception("запуск упал")
+        print(f"Запуск упал: {type(error).__name__}. Подробности в logs/prime.log")
         if run_id:
             store.run_finished(run_id, "error", mask(f"{type(error).__name__}: {error}", secrets)[:500])
         if args.command == "replay" and not args.no_send:
@@ -147,4 +164,10 @@ def main() -> None:
         sys.exit(1)
     finally:
         store.close()
+        if lock is not None:
+            lock.release()
     log.info("готово")
+
+
+if __name__ == "__main__":
+    main()
