@@ -27,6 +27,8 @@ def _week(ctx: Context, days) -> tuple[float, float, float] | None:
     if any(v is None for v in active + payments + revenue) or not sum(payments):
         return None
     a = sum(active) / len(active)
+    if a <= 0:
+        return None  # частота платежей при отсутствии активных подписок не определена
     return a, sum(payments) / a, sum(revenue) / sum(payments)
 
 
@@ -58,7 +60,18 @@ LABELS = {
 
 
 def waterfall(factors: dict[str, float], title: str, path: Path) -> Path:
-    """Каскадная диаграмма в PNG — для Telegram и дашборда."""
+    """Каскадная диаграмма в PNG — для Telegram."""
+    import matplotlib.pyplot as plt
+
+    fig = waterfall_figure(factors, title)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+def waterfall_figure(factors: dict[str, float], title: str):
+    """Каскадная диаграмма как фигура matplotlib — для файла и для дашборда."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -101,7 +114,4 @@ def waterfall(factors: dict[str, float], title: str, path: Path) -> Path:
     for side in ("top", "right", "left"):
         ax.spines[side].set_visible(False)
     fig.tight_layout()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path)
-    plt.close(fig)
-    return path
+    return fig

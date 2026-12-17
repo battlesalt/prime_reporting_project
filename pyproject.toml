@@ -12,6 +12,7 @@ dependencies = [
     "python-dotenv>=1.0",
     "requests>=2.32",
     "sqlalchemy>=2.0",
+    "streamlit>=1.68.0",
     "truststore>=0.10.5",
 ]
 

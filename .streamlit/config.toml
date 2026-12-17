@@ -1,0 +1,6 @@
+# Светлая тема: графики нарисованы для светлого фона, как и картинки в Telegram
+[theme]
+base = "light"
+
+[browser]
+gatherUsageStats = false

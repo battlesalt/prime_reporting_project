@@ -31,6 +31,7 @@ uv run prime check            # база, ЦБ, календарь отвеча�
 | `uv run prime replay --fail` | учебный сбой посреди дня — для проверки восстановления |
 | `uv run prime backfill --start 2026-03-01 --end 2026-03-31` | пересчёт периода без отправки |
 | `uv run prime status` | журнал запусков и следующая дата replay |
+| `uv run streamlit run dashboard/app.py` | дашборд: метрики, проверки, аномалии, каскад (читает только `data/prime.sqlite`) |
 
 Каждый отчёт также сохраняется в `out/report_<дата>.txt`, каскадная диаграмма — в `out/waterfall_<дата>.png`,
 график СберИндекса — в `out/sberindex_<дата>.png`.
@@ -46,6 +47,7 @@ uv run pytest
 ## Как устроено
 
 ```
+dashboard/app.py  дашборд Streamlit (данные — src/prime/dashboard_data.py)
 notebooks/        исследование данных и проверка гипотез; мониторинг запускается без них
 src/prime/
   cli.py          команды; журнал запусков в таблице runs
@@ -169,4 +171,4 @@ schtasks /Create /TN prime-replay /SC MINUTE /MO 1 /TR "cmd /c cd /d C:\ПУТЬ
   стоят уже уточнённые числа, которые в тот день могли быть немного другими.
 - MAU — отдельный запрос `count distinct` за 30 дней на каждую дату отчёта.
 - Порядок цепных подстановок влияет на распределение вклада между факторами.
-- Дашборд пока не сделан: данные для него уже лежат в `data/prime.sqlite` (таблицы `metrics`, `checks`, `alerts`, `factors`).
+- Дашборд открыт всем, у кого есть его адрес: авторизации нет.

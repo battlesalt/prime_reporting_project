@@ -172,8 +172,18 @@ def test_app_kpi_comparison_outside_selected_period(filled, monkeypatch):
 
 
 def test_factors_zero_active_subscriptions():
+    class AllDaysOk(dict):
+        """Все дни прошли проверки качества: тест про ноль подписок, а не про данные."""
+
+        def __contains__(self, day):
+            return True
+
+        def __getitem__(self, day):
+            return {"payments": (True, []), "subscriptions": (True, [])}
+
     class SampleContext:
         day = date(2026, 8, 15)
+        quality = AllDaysOk()
 
         def __init__(self, active_current, active_previous):
             self.active_current = active_current
