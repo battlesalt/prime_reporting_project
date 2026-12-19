@@ -38,6 +38,8 @@ class Settings:
     db_path: Path
     log_file: Path
     out_dir: Path
+    # Шапка сводки для руководителя: ссылка на дашборд, действие при проблеме с данными
+    summary: dict = field(default_factory=dict)
     # repr=False: секреты не печатаются, даже если записать в журнал настройки целиком
     dsn: str = field(repr=False, default="")
     telegram_token: str = field(repr=False, default="")
@@ -81,6 +83,7 @@ def load_settings(root: Path = ROOT) -> Settings:
         db_path=root / os.getenv("PRIME_DB_PATH", "data/prime.sqlite"),
         log_file=root / "logs" / "prime.log",
         out_dir=root / "out",
+        summary=cfg.get("summary", {}),
         dsn=os.getenv("PRIME_DSN", ""),
         telegram_token=os.getenv("TELEGRAM_TOKEN", ""),
         dashboard_key=os.getenv("PRIME_DASHBOARD_KEY", ""),

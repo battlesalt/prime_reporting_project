@@ -37,9 +37,13 @@ def _call(token: str, method: str, **kwargs) -> None:
         raise TelegramError(f"Telegram {method}: сеть недоступна ({type(error).__name__})") from None
 
 
-def send_message(token: str, chat_id: str, text: str) -> None:
-    _call(token, "sendMessage",
-          data={"chat_id": chat_id, "text": text[:LIMIT], "disable_web_page_preview": "true"})
+def send_message(token: str, chat_id: str, text: str, parse_mode: str | None = None) -> None:
+    """parse_mode="HTML" — для сводки: жирные подписи и сворачиваемые детали.
+    Такой текст уже укладывается в лимит (report.format_summary): обрезка здесь разорвала бы теги."""
+    data = {"chat_id": chat_id, "text": text if parse_mode else text[:LIMIT], "disable_web_page_preview": "true"}
+    if parse_mode:
+        data["parse_mode"] = parse_mode
+    _call(token, "sendMessage", data=data)
     log.info("telegram: отправлено сообщение, %d символов", len(text))
 
 

@@ -34,6 +34,13 @@ create table if not exists mau (
     day text primary key,
     mau integer not null
 );
+create table if not exists cancel_channels (
+    day          text not null,
+    channel      text not null,
+    day_n        integer not null,
+    base_per_day real    not null,
+    primary key (day, channel)
+);
 create table if not exists fx_rates (
     on_date  text not null,
     currency text not null,
@@ -168,6 +175,17 @@ class Store:
     def set_mau(self, day: date, value: int) -> None:
         with self.conn:
             self.conn.execute("insert or replace into mau (day, mau) values (?, ?)", (day.isoformat(), value))
+
+    def cancel_channels(self, day: date) -> pd.DataFrame | None:
+        frame = pd.read_sql("select channel, day_n, base_per_day from cancel_channels where day = ?",
+                            self.conn, params=(day.isoformat(),))
+        return None if frame.empty else frame
+
+    def save_cancel_channels(self, day: date, frame: pd.DataFrame) -> None:
+        with self.conn:
+            self.conn.executemany(
+                "insert or replace into cancel_channels (day, channel, day_n, base_per_day) values (?, ?, ?, ?)",
+                [(day.isoformat(), r.channel, int(r.day_n), float(r.base_per_day)) for r in frame.itertuples()])
 
     # --- внешние данные ---
 

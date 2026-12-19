@@ -72,6 +72,20 @@ where started_at >= :ts_from and started_at < :ts_to and ended_at > started_at
 """
 
 
+# Отмены по каналу привлечения владельца подписки: за день и за базовый период перед ним.
+# Канал — у клиента (clients.acquisition_channel), у части клиентов он пустой: это отдельная
+# категория «без канала», а не потерянные строки (иначе сумма по каналам не сойдётся с итогом).
+CANCEL_CHANNELS = """
+select coalesce(c.acquisition_channel, 'без канала')                     as channel,
+       count(*) filter (where s.ended_at >= :day_from)                   as day_n,
+       count(*) filter (where s.ended_at <  :day_from)                   as base_n
+from {schema}.subscriptions s
+left join {schema}.clients c on c.client_id = s.owner_client_id
+where s.ended_at >= :ts_from and s.ended_at < :ts_to
+group by 1
+"""
+
+
 def _bounds(settings: Settings, start: date, end: date) -> dict:
     return {
         "tz": settings.timezone,
@@ -127,3 +141,18 @@ def load_mau(settings: Settings, day: date) -> int:
             return int(_query(conn, MAU, settings, params)["mau"].iloc[0])
     finally:
         engine.dispose()
+
+
+def load_cancel_channels(settings: Settings, day: date, base_days: int) -> pd.DataFrame:
+    """Отмены дня по каналам и среднее за base_days дней до него: channel, day_n, base_per_day."""
+    params = _bounds(settings, day - timedelta(days=base_days), day)
+    params["day_from"] = datetime.combine(day, time(), settings.tz)
+    engine = get_engine(settings)
+    try:
+        with engine.connect() as conn:
+            frame = _query(conn, CANCEL_CHANNELS, settings, params)
+    finally:
+        engine.dispose()
+    frame["base_per_day"] = frame.pop("base_n") / base_days
+    log.info("база: отмены по каналам за %s, каналов %d", day, len(frame))
+    return frame

@@ -208,19 +208,24 @@ def _escalation_message(ctx: Context, rule: Rule, score: Score, label: str, star
     ])
 
 
-def business_findings(ctx: Context) -> tuple[list[dict], list[str]]:
-    """Сообщения по бизнес-правилам и строки «продолжается» для сводки."""
+def business_findings(ctx: Context) -> tuple[list[dict], list[str], list[dict]]:
+    """Сообщения по бизнес-правилам, строки «продолжается» для сводки и открытые инциденты для её шапки."""
     factor = ctx.settings.alerts.get("escalation_factor", 2.0)
-    alerts, notes = [], []
+    alerts, notes, incidents = [], [], []
     for rule in RULES:
-        anomalous, _, label = _evaluated(ctx, rule, ctx.day)
+        anomalous, score_today, label = _evaluated(ctx, rule, ctx.day)
         if not anomalous:
             continue
         chain = _chain(ctx, rule, ctx.day)
         started = chain[0][0]
         today = next((m for m in _message_days(chain, factor) if m[0] == ctx.day), None)
+        n = (ctx.day - started).days + 1
+        # Для шапки сводки: что случилось и что делать. Отдельных сообщений это не добавляет.
+        incidents.append({"rule": rule.name, "title": rule.title, "hint": rule.hint, "started": started,
+                          "days": n, "new": today is not None,
+                          "what": f"{_fmt(score_today.value, rule.unit)} при обычных "
+                                  f"{_fmt(score_today.median, rule.unit)} ({_how(score_today)})"})
         if today is None:
-            n = (ctx.day - started).days + 1
             notes.append(f"{rule.title}: продолжается с {started:%d.%m} ({n}-й день)")
             log.info("правило %s: инцидент с %s продолжается (%d-й день), без нового сообщения",
                      rule.name, started, n)
@@ -234,7 +239,7 @@ def business_findings(ctx: Context) -> tuple[list[dict], list[str]]:
                        "baseline": score.median, "score": score.z, "message": message})
         log.info("правило %s сработало%s: %.2f против %.2f, z=%.1f", rule.name,
                  " (усиление)" if previous else "", score.value, score.median, score.z)
-    return alerts, notes
+    return alerts, notes, incidents
 
 
 # --- проблемы с данными: начало, напоминание, восстановление ------------------------------
@@ -304,9 +309,11 @@ def data_findings(ctx: Context) -> tuple[list[dict], list[str]]:
 class Findings:
     alerts: list[dict] = field(default_factory=list)   # что отправить отдельными сообщениями
     notes: list[str] = field(default_factory=list)     # строки для сводки: продолжается / восстановлено
+    incidents: list[dict] = field(default_factory=list)  # открытые бизнес-инциденты для шапки сводки
 
 
 def analyze(ctx: Context) -> Findings:
     data_alerts, data_notes = data_findings(ctx)
-    business_alerts, business_notes = business_findings(ctx)
-    return Findings(alerts=data_alerts + business_alerts, notes=data_notes + business_notes)
+    business_alerts, business_notes, incidents = business_findings(ctx)
+    return Findings(alerts=data_alerts + business_alerts, notes=data_notes + business_notes,
+                    incidents=incidents)
