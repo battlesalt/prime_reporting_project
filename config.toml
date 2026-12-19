@@ -45,6 +45,8 @@ cooldown_days = 7
 escalation_factor = 2.0
 # Проблема с данными: напоминание каждые столько дней подряд (не каждый день).
 data_reminder_days = 3
+# Всплеск отмен: обычный уровень канала — среднее отмен в день за столько дней до дня отчёта.
+channel_base_days = 28
 
 [external]
 currencies = ["USD", "EUR", "CNY"]

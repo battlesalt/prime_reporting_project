@@ -58,3 +58,7 @@ def load_daily(settings: Settings, start: date, end: date) -> pd.DataFrame:
 
 def load_mau(settings: Settings, day: date) -> int | None:
     return None
+
+
+def load_cancel_channels(settings: Settings, day: date, base_days: int) -> pd.DataFrame | None:
+    return None  # в снимке Л9 нет таблицы clients: канал взять неоткуда

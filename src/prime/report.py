@@ -178,6 +178,8 @@ def summary_lines(ctx: Context, m: dict, checks: list[dict], incidents: list[dic
             rows.append(("l", f"Продолжается: |{incident['title']} с {incident['started']:%d.%m} "
                               f"({incident['days']}-й день), сегодня {incident['what']}. "
                               "Отдельного сообщения нет — см. первое."))
+        if incident.get("why"):
+            rows.append(("l", f"За счёт чего: |{incident['why']}."))
     for check in bad:
         rows.append(("l", f"Данные: |{check['detail']}"))
     if incidents or bad:

@@ -7,6 +7,8 @@
 import logging
 from datetime import date, datetime, timedelta, timezone
 
+import pandas as pd
+
 from prime.config import Settings
 from prime.sources import calendar, cbr, prime_db, sberindex, snapshot
 from prime.store import Store
@@ -49,6 +51,17 @@ def ensure_mau(store: Store, settings: Settings, day: date) -> int | None:
         if value is not None:
             store.set_mau(day, value)
     return value
+
+
+def ensure_cancel_channels(store: Store, settings: Settings, day: date) -> pd.DataFrame | None:
+    """Отмены по каналам за день — только когда о них спрашивают (день всплеска отмен), с кэшем в SQLite."""
+    frame = store.cancel_channels(day)
+    if frame is None:
+        base_days = int(settings.alerts.get("channel_base_days", 28))
+        frame = _source(settings).load_cancel_channels(settings, day, base_days)
+        if frame is not None and not frame.empty:
+            store.save_cancel_channels(day, frame)
+    return frame
 
 
 def ensure_calendar(store: Store, settings: Settings, start: date, end: date) -> tuple[dict[date, bool], str]:

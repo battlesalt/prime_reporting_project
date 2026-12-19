@@ -12,7 +12,7 @@
 import logging
 from datetime import date, timedelta
 
-from prime import anomalies, charts, checks, extract, factors, metrics, report, telegram
+from prime import anomalies, channels, charts, checks, extract, factors, metrics, report, telegram
 from prime.config import Settings
 from prime.context import Context
 from prime.store import Store
@@ -22,6 +22,27 @@ log = logging.getLogger(__name__)
 
 class NoDataForDate(ValueError):
     """Отчёт за дату, для которой в учебной базе уже нет данных."""
+
+def explain_cancellations(store: Store, settings: Settings, day: date, found) -> None:
+    """В день всплеска отмен (новый он или продолжается) — с каким каналом он связан.
+
+    Разбивку по каналам запрашиваем только в такие дни: в обычный день она никому не нужна,
+    а база общая. Результат дописывается в алёрт и в шапку сводки («За счёт чего»).
+    """
+    if not any(i["rule"] == "cancellations_spike" for i in found.incidents):
+        return
+    by_channel = channels.explain(extract.ensure_cancel_channels(store, settings, day))
+    if by_channel is None:
+        log.info("отмены по каналам за %s недоступны (источник без таблицы clients)", day)
+        return
+    log.info("всплеск отмен за %s: основной прирост — канал %s", day, by_channel["top"])
+    for incident in found.incidents:
+        if incident["rule"] == "cancellations_spike":
+            incident["why"] = by_channel["why"]
+    for alert in found.alerts:
+        if alert["rule"] == "cancellations_spike":
+            alert["message"] += "\n" + "\n".join(by_channel["lines"])
+
 
 def build(settings: Settings, store: Store, report_date: date) -> dict:
     """Шаги 1–6: посчитать и сохранить. Возвращает всё, что нужно для отправки."""
@@ -46,6 +67,7 @@ def build(settings: Settings, store: Store, report_date: date) -> dict:
     metric_rows = metrics.compute(ctx)
     found = anomalies.analyze(ctx)
     alerts = found.alerts
+    explain_cancellations(store, settings, day, found)
     fac = factors.decompose(ctx)
 
     store.save_report(report_date, metric_rows, check_rows, alerts, fac)
@@ -79,12 +101,9 @@ def deliver(settings: Settings, store: Store, report_date: date, built: dict) ->
         log.warning("Telegram не настроен (TELEGRAM_TOKEN в .env, chat_id в config.toml) — отчёт только в out/")
         return 0
     token, chat = settings.telegram_token, settings.chat_id
+    # Картинки (каскад факторов, СберИндекс) в чат не отправляем: они на вкладках «Факторы» и
+    # «Внешний фон» дашборда, а в чате остаётся короткая сводка. Файлы по-прежнему лежат в out/.
     queue = [("report", lambda: telegram.send_message(token, chat, built["html"], parse_mode="HTML"))]
-    if built["chart"]:
-        queue.append(("chart", lambda: telegram.send_photo(token, chat, built["chart"], "Факторы изменения выручки")))
-    if built.get("sber_chart"):
-        queue.append((f"chart_sberindex:{built['sber_month']:%Y-%m}", lambda: telegram.send_photo(
-            token, chat, built["sber_chart"], "Внешний фон: реальные расходы населения (СберИндекс)")))
     for alert in built["alerts"]:
         queue.append((f"alert:{alert['rule']}",
                       lambda text=alert["message"]: telegram.send_message(token, chat, text)))
@@ -105,10 +124,6 @@ def deliver(settings: Settings, store: Store, report_date: date, built: dict) ->
 def preview(built: dict) -> str:
     """То, что ушло бы в Telegram: сообщения по порядку, картинки — именами файлов."""
     parts = [("сводка", built["text"])]
-    if built.get("chart"):
-        parts.append(("картинка: факторы выручки", str(built["chart"])))
-    if built.get("sber_chart"):
-        parts.append(("картинка: СберИндекс", str(built["sber_chart"])))
     for alert in built["alerts"]:
         parts.append((f"алёрт: {alert['rule']}", alert["message"]))
     return "\n\n".join(f"────── сообщение {i}: {title} ──────\n{body}"
