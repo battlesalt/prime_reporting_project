@@ -53,7 +53,8 @@ def build(settings: Settings, store: Store, report_date: date) -> dict:
              len(metric_rows), len(check_rows), sum(c["status"] != "ok" for c in check_rows), len(alerts))
 
     m = metrics.as_dict(metric_rows)
-    text = report.format_report(ctx, m, check_rows, fac, alerts, found.notes)
+    # шапка (вердикт, главные числа, «Что делать») + прежний отчёт деталями под спойлером
+    text, html_text = report.format_summary(ctx, m, check_rows, fac, alerts, found.notes, found.incidents)
     out = settings.out_dir
     out.mkdir(parents=True, exist_ok=True)
     report_file = out / f"report_{report_date}.txt"
@@ -68,7 +69,7 @@ def build(settings: Settings, store: Store, report_date: date) -> dict:
         sber_chart = charts.sberindex_chart(store.sberindex(cfg["dataset"]), sber["data"]["month"],
                                             cfg["categories"], out / f"sberindex_{report_date}.png")
     sber_month = sber["data"]["month"] if sber.get("data") else None
-    return {"text": text, "alerts": alerts, "chart": chart, "sber_chart": sber_chart,
+    return {"text": text, "html": html_text, "alerts": alerts, "chart": chart, "sber_chart": sber_chart,
             "sber_month": sber_month, "report_file": report_file}
 
 
@@ -78,7 +79,7 @@ def deliver(settings: Settings, store: Store, report_date: date, built: dict) ->
         log.warning("Telegram не настроен (TELEGRAM_TOKEN в .env, chat_id в config.toml) — отчёт только в out/")
         return 0
     token, chat = settings.telegram_token, settings.chat_id
-    queue = [("report", lambda: telegram.send_message(token, chat, built["text"]))]
+    queue = [("report", lambda: telegram.send_message(token, chat, built["html"], parse_mode="HTML"))]
     if built["chart"]:
         queue.append(("chart", lambda: telegram.send_photo(token, chat, built["chart"], "Факторы изменения выручки")))
     if built.get("sber_chart"):
