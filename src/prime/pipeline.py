@@ -31,7 +31,12 @@ def explain_cancellations(store: Store, settings: Settings, day: date, found) ->
     """
     if not any(i["rule"] == "cancellations_spike" for i in found.incidents):
         return
-    by_channel = channels.explain(extract.ensure_cancel_channels(store, settings, day))
+    try:
+        by_channel = channels.explain(extract.ensure_cancel_channels(store, settings, day))
+    except Exception as error:
+        # Разбивка — пояснение к алёрту, а не сам алёрт: из-за неё отчёт не должен падать
+        log.warning("отмены по каналам за %s не получены (%s) — отчёт без разбивки", day, type(error).__name__)
+        return
     if by_channel is None:
         log.info("отмены по каналам за %s недоступны (источник без таблицы clients)", day)
         return

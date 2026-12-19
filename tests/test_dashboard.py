@@ -253,3 +253,23 @@ def test_run_report_reports_cli_errors_and_respects_lock(tmp_path, monkeypatch):
     with FileLock(str(tmp_path / "prime.lock")):
         ok, message = dd.run_report(root, date(2026, 8, 24))
     assert not ok and "ещё идёт" in message
+
+
+def test_split_summary_and_fallback_verdict():
+    text = ("🔴 ПРАЙМ · 23.08.2026 — нужно внимание\nДанные за сб 22.08 · проверки данных 10/10\n\n"
+            "Что случилось: Всплеск отмен подписок — 13 970 отмен.\nЗа счёт чего: partner_telecom — 97%.\n\n"
+            "Выручка за неделю: 14,1 млн ₽\n\nЧто делать: Проверьте причины отмен.\n\n—— Детали ——\nполный отчёт")
+    parsed = dd.split_summary(text)
+    assert parsed["level"] == "bad" and parsed["title"] == "нужно внимание"
+    assert ("За счёт чего", "partner_telecom — 97%.") in parsed["lines"]
+    assert parsed["details"] == "полный отчёт"
+    assert dd.split_summary("📊 ПРАЙМ · отчёт без шапки") is None      # старые отчёты
+
+    d = date(2026, 8, 15)
+    checks = pd.DataFrame({"report_date": [d, d], "name": ["external_fx", "payments_present"], "status": ["fail", "ok"]})
+    no_alerts = pd.DataFrame({"report_date": [], "kind": []})
+    assert dd.fallback_verdict(checks, no_alerts, d) == ("ok", "всё в норме")   # курс ЦБ — не наши данные
+    checks.loc[1, "status"] = "fail"
+    assert dd.fallback_verdict(checks, no_alerts, d) == ("warn", "данные неполные")
+    alerts = pd.DataFrame({"report_date": [d], "kind": ["business"]})
+    assert dd.fallback_verdict(checks, alerts, d) == ("bad", "нужно внимание")

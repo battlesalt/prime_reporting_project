@@ -92,7 +92,8 @@ def waterfall_figure(factors: dict[str, float], title: str):
             colors.append("#2e9e5b" if value >= 0 else "#d1495b")
             level += value
 
-    fig, ax = plt.subplots(figsize=(7, 4), dpi=150)
+    # 6×4.4 дюйма и крупные подписи: на телефоне картинка ужимается до ~360 px, мелкий шрифт не читается
+    fig, ax = plt.subplots(figsize=(6, 4.4), dpi=150)
     ax.bar(range(len(steps)), heights, bottom=bottoms, color=colors, width=0.6)
     for i, step in enumerate(steps):
         value = factors[step]
@@ -103,14 +104,14 @@ def waterfall_figure(factors: dict[str, float], title: str):
             text = f"{sign}{abs(value) / 1e3:.0f} тыс."
         else:
             text = f"{sign}{abs(value):.0f} ₽"
-        ax.text(i, bottoms[i] + heights[i], text, ha="center", va="bottom", fontsize=8)
-    ax.set_xticks(range(len(steps)), [LABELS[s] for s in steps], fontsize=8)
+        ax.text(i, bottoms[i] + heights[i], text, ha="center", va="bottom", fontsize=11, color="#2b2b2b")
+    ax.set_xticks(range(len(steps)), [LABELS[s] for s in steps], fontsize=10, color="#555555")
     low = min(b for b in bottoms if b > 0) if any(b > 0 for b in bottoms) else 0
     ax.set_ylim(low * 0.97, max(b + h for b, h in zip(bottoms, heights)) * 1.03)
-    ax.set_title(title, fontsize=10)
+    ax.set_title(title, loc="left", fontsize=12, color="#2b2b2b")
     ax.yaxis.set_visible(False)
-    ax.text(1, -0.16, "ось выручки начинается не с нуля", transform=ax.transAxes,
-            ha="right", fontsize=7, color="#777777")
+    ax.text(1, -0.24, "ось выручки начинается не с нуля", transform=ax.transAxes,
+            ha="right", fontsize=9, color="#777777")
     for side in ("top", "right", "left"):
         ax.spines[side].set_visible(False)
     fig.tight_layout()

@@ -1,6 +1,14 @@
 # Светлая тема: графики нарисованы для светлого фона, как и картинки в Telegram
 [theme]
 base = "light"
+primaryColor = "#2563eb"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f5f6f8"
+textColor = "#1f2328"
+
+[client]
+# Без кнопки Deploy и меню разработчика: дашборд смотрят руководители, а не авторы
+toolbarMode = "viewer"
 
 [browser]
 gatherUsageStats = false

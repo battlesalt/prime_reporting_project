@@ -92,6 +92,14 @@ def test_incident_outranks_data_problem_but_both_actions_shown():
     assert "Проверьте причины отмен" in plain and "Перезагрузить сессии." in plain
 
 
+def test_external_source_failure_keeps_verdict_and_gives_no_data_action():
+    checks = OK_CHECKS[:9] + [{"name": "external_fx", "status": "fail", "detail": "курсы ЦБ получить не удалось"}]
+    plain, _ = report.format_summary(ctx({"data_action": "перезагрузить выгрузку."}), metrics(), checks, {}, [], [], [])
+    assert head(plain).startswith("🟢 ПРАЙМ · 22.08.2026 — всё в норме")
+    assert "Внешние данные: курсы ЦБ получить не удалось" in plain
+    assert "Перезагрузить выгрузку" not in plain and "Что делать: ничего, действий не требуется." in plain
+
+
 class Tags(HTMLParser):
     def __init__(self):
         super().__init__()

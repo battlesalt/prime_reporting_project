@@ -10,6 +10,7 @@ report / replay / backfill. К учебной базе не обращается
 """
 
 from contextlib import closing
+from html import escape
 from datetime import date, timedelta
 
 import matplotlib.pyplot as plt
@@ -20,7 +21,30 @@ from prime import dashboard_data as dd
 from prime.config import load_settings
 from prime.sources import sberindex
 
-st.set_page_config(page_title="ПРАЙМ · мониторинг", layout="centered")
+st.set_page_config(page_title="ПРАЙМ · мониторинг", page_icon="📊", layout="centered")
+# Немного CSS поверх темы Streamlit: компактная шапка для телефона, плашка вердикта, плитки 2×2.
+st.markdown("""
+<style>
+.block-container {padding-top: 1.6rem; padding-bottom: 3rem;}
+h1.prime-title {font-size: 1.45rem; font-weight: 700; margin: 0; padding: 0;}
+.prime-sub {color: #6b7280; font-size: .85rem; margin: 2px 0 12px;}
+.banner {border-radius: 14px; padding: 14px 16px; margin: 6px 0 14px; border: 1px solid;}
+.banner.ok   {background: #ecf7f0; border-color: #c4e6d0;}
+.banner.warn {background: #fff7e0; border-color: #f3dc94;}
+.banner.bad  {background: #fdeeee; border-color: #f2c0c0;}
+.banner .t {font-weight: 700; font-size: 1.05rem; margin-bottom: 4px;}
+.banner .r {font-size: .92rem; line-height: 1.45; margin-top: 5px;}
+.banner .r b {font-weight: 600;}
+.kpis {display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 18px;}
+.kpi {background: #f5f6f8; border-radius: 14px; padding: 11px 13px;}
+.kpi .l {font-size: .78rem; color: #6b7280;}
+.kpi .v {font-size: 1.4rem; font-weight: 650; margin: 2px 0 4px; white-space: nowrap;}
+.kpi .d {font-size: .74rem; border-radius: 999px; padding: 1px 8px; display: inline-block;}
+.kpi .d.good {background: #e3f4e9; color: #1f7a45;}
+.kpi .d.bad  {background: #fbe4e4; color: #b42318;}
+.kpi .d.flat {background: #eceef1; color: #4b5563;}
+</style>
+""", unsafe_allow_html=True)
 settings = load_settings()
 # Первый день данных в учебной базе — 06.01.2025, значит, первый возможный отчёт — на 07.01.2025.
 FIRST_REPORT_DATE = date(2025, 1, 7)
@@ -90,7 +114,9 @@ def show(fig) -> None:
     plt.close(fig)
 
 
-st.title("ПРАЙМ · мониторинг")
+st.markdown('<h1 class="prime-title">📊 ПРАЙМ · мониторинг</h1>'
+            '<div class="prime-sub">Ежедневный отчёт о подписке: выручка, подписки, качество данных</div>',
+            unsafe_allow_html=True)
 
 try:
     dates = load_dates()
@@ -103,8 +129,10 @@ if not dates:
 
 # --- фильтры: период и дата отчёта ---
 first, last = dates[0], dates[-1]
-period = st.date_input("Период (даты отчётов)", value=(max(first, last - timedelta(days=55)), last),
-                       min_value=first, max_value=last, format="DD.MM.YYYY")
+col_date, col_period = st.columns(2)
+with col_period:
+    period = st.date_input("Период графиков", value=(max(first, last - timedelta(days=55)), last),
+                           min_value=first, max_value=last, format="DD.MM.YYYY")
 if not isinstance(period, tuple) or len(period) != 2:
     st.info("Выберите начало и конец периода.")
     st.stop()
@@ -113,8 +141,9 @@ in_period = [d for d in dates if start <= d <= end]
 if not in_period:
     st.info("За выбранный период отчётов нет.")
     st.stop()
-selected = st.selectbox("Отчёт на дату", options=list(reversed(in_period)),
-                        format_func=lambda d: f"{d:%d.%m.%Y} (данные за {d - timedelta(days=1):%d.%m})")
+with col_date:
+    selected = st.selectbox("Отчёт на дату", options=list(reversed(in_period)),
+                            format_func=lambda d: f"{d:%d.%m.%Y} (данные за {d - timedelta(days=1):%d.%m})")
 
 data = load_period(start, end)
 # Дополнительная неделя нужна только для сравнения KPI, не для графиков.
@@ -122,22 +151,49 @@ kpi_long = data["metrics"]
 long = kpi_long[kpi_long["report_date"] >= start]
 checks_df, alerts_df = data["checks"], data["alerts"]
 
-# --- главные числа на выбранную дату ---
+# --- вердикт на выбранную дату: та же шапка, что ушла в Telegram ---
+summary = dd.split_summary(dd.report_text(settings.out_dir, selected))
+if summary:
+    level, title = summary["level"], summary["title"]
+    banner_rows = [(label, text) for label, text in summary["lines"]
+                   if label in ("Что случилось", "За счёт чего", "Продолжается", "Данные", "Внешние данные",
+                                "Что делать")]
+else:  # отчёт посчитан до появления шапки или файла out/ на этой машине нет
+    level, title = dd.fallback_verdict(checks_df, alerts_df, selected)
+    banner_rows = []
+icon = {"ok": "🟢", "warn": "🟡", "bad": "🔴"}[level]
+rows_html = "".join(f'<div class="r"><b>{escape(label)}:</b> {escape(text)}</div>' if label
+                    else f'<div class="r">{escape(text)}</div>' for label, text in banner_rows)
+st.markdown(f'<div class="banner {level}"><div class="t">{icon} {selected:%d.%m.%Y} — {escape(title)}</div>'
+            f'{rows_html}</div>', unsafe_allow_html=True)
+
+# --- главные числа: плитки 2×2 (и на телефоне тоже) ---
 tiles = [
     ("revenue_7d", "Выручка за 7 дней", charts.number_format("rub"), "normal"),
     ("active_subs", "Активные подписки", charts.number_format("count"), "normal"),
     ("churn_7d", "Отток за 7 дней", charts.number_format("pct"), "inverse"),
     ("stickiness", "DAU/MAU", charts.number_format("pct"), "normal"),
 ]
-for row in (tiles[:2], tiles[2:]):
-    for column, (name, label, fmt, color) in zip(st.columns(2), row):
-        value, before, reliable = dd.kpi(kpi_long, selected, name, compare_days=KPI_COMPARE_DAYS)
-        with column:
-            if value is None:
-                st.metric(label, "нет данных")
-            else:
-                delta = None if before in (None, 0) else f"{value / before - 1:+.1%} к неделе раньше".replace(".", ",")
-                st.metric(label + ("" if reliable else " ⚠️"), fmt(value), delta, delta_color=color)
+cards = []
+for name, label, fmt, direction in tiles:
+    value, before, reliable = dd.kpi(kpi_long, selected, name, compare_days=KPI_COMPARE_DAYS)
+    if value is None or (value == 0 and not reliable):
+        cards.append(f'<div class="kpi"><div class="l">{label}</div><div class="v">—</div>'
+                     f'<span class="d flat">нет данных</span></div>')
+        continue
+    if not reliable:
+        badge = '<span class="d flat">⚠️ неполные данные</span>'
+    elif before in (None, 0):
+        badge = ""
+    else:
+        change = value / before - 1
+        good = (change > 0) == (direction == "normal")
+        kind = "flat" if abs(change) < 0.005 else ("good" if good else "bad")
+        arrow = "↑" if change > 0 else "↓"
+        badge = (f'<span class="d {kind}">{arrow} {abs(change):.1%} за неделю</span>'.replace(".", ",", 1)
+                 if kind != "flat" else '<span class="d flat">≈ как неделю назад</span>')
+    cards.append(f'<div class="kpi"><div class="l">{label}</div><div class="v">{escape(fmt(value))}</div>{badge}</div>')
+st.markdown(f'<div class="kpis">{"".join(cards)}</div>', unsafe_allow_html=True)
 
 tab_summary, tab_metrics, tab_quality, tab_alerts, tab_factors, tab_external, tab_runs = st.tabs(
     ["Сводка", "Метрики", "Качество данных", "Аномалии", "Факторы", "Внешний фон", "Запуски"])
@@ -167,11 +223,13 @@ with tab_summary:
                     else:
                         st.error(output)
     text = dd.report_text(settings.out_dir, selected)
+    if summary:
+        text = summary["details"]  # шапка уже наверху, здесь — полный отчёт
     if text is None:
         st.info(f"Текст сводки на {selected:%d.%m.%Y} не сохранён в out/: метрики есть, а файл отчёта "
                 "на этой машине не создавался. Пересчитать: `uv run prime report --date ... --no-send`.")
     else:
-        st.caption("Та же сводка, что приходит в Telegram, вместе с текстом предупреждений.")
+        st.caption("Полный отчёт и тексты предупреждений — то, что в Telegram свёрнуто под «Детали».")
         st.text(text)
 
 with tab_metrics:

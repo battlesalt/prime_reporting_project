@@ -119,3 +119,16 @@ def test_no_query_on_days_without_cancellation_incident(tmp_path, monkeypatch):
     pipeline.explain_cancellations(store, settings(tmp_path), DAY, quiet)
     assert "why" not in quiet.incidents[0]
     store.close()
+
+
+def test_report_survives_failed_channel_query(tmp_path, monkeypatch):
+    def broken(*args):
+        raise ConnectionError("база недоступна")
+
+    monkeypatch.setattr("prime.extract._source", lambda s: SimpleNamespace(load_cancel_channels=broken))
+    store = Store(tmp_path / "local.sqlite")
+    spike = Findings(alerts=[{"rule": "cancellations_spike", "message": "⚠️ Всплеск"}],
+                     incidents=[{"rule": "cancellations_spike", "new": True}])
+    pipeline.explain_cancellations(store, settings(tmp_path), DAY, spike)
+    assert spike.alerts[0]["message"] == "⚠️ Всплеск" and "why" not in spike.incidents[0]
+    store.close()

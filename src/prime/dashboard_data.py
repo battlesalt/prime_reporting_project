@@ -99,6 +99,45 @@ def report_text(out_dir: Path, report_date: date) -> str | None:
     return path.read_text(encoding="utf-8").strip() if path.exists() else None
 
 
+VERDICTS = {"🟢": "ok", "🟡": "warn", "🔴": "bad"}
+DETAILS_MARK = "—— Детали ——"
+
+
+def split_summary(text: str | None) -> dict | None:
+    """Разобрать сохранённую сводку на шапку и детали — для плашки вверху дашборда.
+
+    Шапка — та же, что ушла в Telegram: {'level': ok|warn|bad, 'title', 'lines': [(подпись, текст)], 'details'}.
+    Старые отчёты без шапки (до её появления) — None: дашборд покажет запасной вердикт по базе.
+    """
+    if not text or DETAILS_MARK not in text:
+        return None
+    head, details = text.split(DETAILS_MARK, 1)
+    rows = [r for r in head.strip().splitlines()]
+    if not rows or rows[0][:1] not in VERDICTS:
+        return None
+    level = VERDICTS[rows[0][:1]]
+    title = rows[0].split("—", 1)[-1].strip()
+    lines = []
+    for row in rows[1:]:
+        if not row.strip():
+            continue
+        label, sep, rest = row.partition(": ")
+        lines.append((label, rest) if sep and len(label) <= 30 else ("", row))
+    return {"level": level, "title": title, "lines": lines, "details": details.strip()}
+
+
+def fallback_verdict(checks: pd.DataFrame, alerts: pd.DataFrame, report_date: date) -> tuple[str, str]:
+    """Вердикт для отчёта без сохранённой шапки: по тем же правилам, что report.verdict."""
+    day_alerts = alerts[alerts["report_date"] == report_date] if not alerts.empty else alerts
+    day_checks = checks[checks["report_date"] == report_date] if not checks.empty else checks
+    if not day_alerts.empty and (day_alerts["kind"] == "business").any():
+        return "bad", "нужно внимание"
+    own = day_checks[~day_checks["name"].str.startswith("external_")] if not day_checks.empty else day_checks
+    if not own.empty and own["status"].isin(["fail", "warn"]).any():
+        return "warn", "данные неполные"
+    return "ok", "всё в норме"
+
+
 def next_replay_date(conn, replay_start: date) -> date:
     """Какую дату отчёта возьмёт следующий replay. Та же логика, что replay.next_report_date, но только чтение."""
     row = conn.execute("select value from state where key = 'replay_last_done'").fetchone()

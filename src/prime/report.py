@@ -150,13 +150,18 @@ def _key(m: dict, name: str, fmt) -> str:
     return fmt(item["value"]) + ("" if item["reliable"] else " ⚠️")
 
 
+def is_external(check: dict) -> bool:
+    """Внешний источник (курс ЦБ, календарь, СберИндекс): его сбой не делает наши метрики недостоверными."""
+    return check["name"].startswith("external_")
+
+
 def verdict(incidents: list[dict], checks: list[dict]) -> tuple[str, str]:
     """(значок, заголовок) по уже принятым решениям проверок и правил."""
     if any(i["new"] for i in incidents):
         return "🔴", "нужно внимание"
     if incidents:
         return "🔴", "инцидент продолжается"
-    if any(c["status"] in ("fail", "warn") for c in checks):
+    if any(c["status"] in ("fail", "warn") and not is_external(c) for c in checks):
         return "🟡", "данные неполные"
     return "🟢", "всё в норме"
 
@@ -180,8 +185,12 @@ def summary_lines(ctx: Context, m: dict, checks: list[dict], incidents: list[dic
                               "Отдельного сообщения нет — см. первое."))
         if incident.get("why"):
             rows.append(("l", f"За счёт чего: |{incident['why']}."))
-    for check in bad:
+    own_bad = [c for c in bad if not is_external(c)]
+    for check in own_bad:
         rows.append(("l", f"Данные: |{check['detail']}"))
+    for check in bad:
+        if is_external(check):
+            rows.append(("l", f"Внешние данные: |{check['detail']}"))
     if incidents or bad:
         rows.append(("t", ""))
 
@@ -201,7 +210,7 @@ def summary_lines(ctx: Context, m: dict, checks: list[dict], incidents: list[dic
     actions = [i["hint"] for i in incidents if i["new"]]
     if any(not i["new"] for i in incidents) and not actions:
         actions.append("новых действий нет, инцидент разбирается по первому сообщению.")
-    if bad:
+    if own_bad:
         actions.append(cfg.get("data_action", "не делать выводов по помеченным ⚠️ метрикам за этот день."))
     if actions:
         rows.append(("l", "Что делать: |" + " ".join(a[0].upper() + a[1:] for a in actions)))
