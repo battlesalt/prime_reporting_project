@@ -43,6 +43,8 @@ h1.prime-title {font-size: 1.45rem; font-weight: 700; margin: 0; padding: 0;}
 .kpi .d.good {background: #e3f4e9; color: #1f7a45;}
 .kpi .d.bad  {background: #fbe4e4; color: #b42318;}
 .kpi .d.flat {background: #eceef1; color: #4b5563;}
+.kpi .d {font-weight: 600;}
+.kpi .c {display: block; font-size: .72rem; color: #6b7280; margin-top: 3px; white-space: nowrap;}
 </style>
 """, unsafe_allow_html=True)
 settings = load_settings()
@@ -184,14 +186,16 @@ for name, label, fmt, direction in tiles:
     if not reliable:
         badge = '<span class="d flat">⚠️ неполные данные</span>'
     elif before in (None, 0):
-        badge = ""
+        badge = '<span class="c">не с чем сравнить</span>'
     else:
+        # Знак — направление изменения; цвет — хорошо это или плохо. Для оттока рост — плохо,
+        # поэтому «+» у оттока красный: цвет отвечает на вопрос руководителя, а не повторяет знак.
         change = value / before - 1
         good = (change > 0) == (direction == "normal")
         kind = "flat" if abs(change) < 0.005 else ("good" if good else "bad")
-        arrow = "↑" if change > 0 else "↓"
-        badge = (f'<span class="d {kind}">{arrow} {abs(change):.1%} за неделю</span>'.replace(".", ",", 1)
-                 if kind != "flat" else '<span class="d flat">≈ как неделю назад</span>')
+        sign = "+" if change > 0 else "−" if change < 0 else "±"
+        badge = (f'<span class="d {kind}">{sign}{abs(change):.1%}</span>'.replace(".", ",")
+                 + '<span class="c">к прошлой неделе</span>')
     cards.append(f'<div class="kpi"><div class="l">{label}</div><div class="v">{escape(fmt(value))}</div>{badge}</div>')
 st.markdown(f'<div class="kpis">{"".join(cards)}</div>', unsafe_allow_html=True)
 
